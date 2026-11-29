@@ -80,6 +80,9 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
             var candidate = Bundle.main.bundleURL.deletingLastPathComponent()
             for _ in 0..<6 {
                 if Self.isWorkspace(candidate) { workspace = candidate; break }
+                // NFA Desk checked out next to the helper (e.g. ~/Projects/nfa-desk and ~/Projects/eforms-form1).
+                let sibling = candidate.appendingPathComponent("eforms-form1")
+                if Self.isWorkspace(sibling) { workspace = sibling; break }
                 candidate.deleteLastPathComponent()
             }
         }
