@@ -7,7 +7,18 @@ struct FilingResult: Decodable {
         let serial: String
         let status: String
         let application_number: String
+        let submitted: Bool
         var id: String { serial }
+
+        private enum CodingKeys: String, CodingKey { case serial, status, application_number, submitted }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            serial = try values.decode(String.self, forKey: .serial)
+            status = try values.decode(String.self, forKey: .status)
+            application_number = try values.decode(String.self, forKey: .application_number)
+            submitted = try values.decodeIfPresent(Bool.self, forKey: .submitted) ?? false
+        }
     }
     struct Packet: Decodable {
         let person: Int
@@ -82,11 +93,11 @@ final class FilingJob: ObservableObject {
     @Published private(set) var activity: [Activity] = []
     @Published private(set) var stopRequested = false
 
-    /// The event is authoritative while a run is live; the persisted result is a fallback.
+    /// A current-run done event is authoritative; a result must explicitly identify a new submission.
     func submittedNumber(for serial: String) -> String? {
         if let number = progress.groups.last(where: { $0.serial == serial })?.number, !number.isEmpty { return number }
         guard let item = result?.items.first(where: { $0.serial == serial }),
-              item.status == "filed", !item.application_number.isEmpty else { return nil }
+              item.submitted, !item.application_number.isEmpty else { return nil }
         return item.application_number
     }
 

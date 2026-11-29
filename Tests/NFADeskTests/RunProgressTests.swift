@@ -78,15 +78,28 @@ final class RunProgressTests: XCTestCase {
     }
 
     @MainActor
-    func testSubmittedNumberPrefersDoneAndFallsBackOnlyToFiledResults() async throws {
+    func testSubmittedNumberPrefersDoneAndFallsBackOnlyToSubmittedResults() async throws {
         let job = FilingJob()
         try job.receive(#"{"t":"event","kind":"row","serial":"A101"}"#)
         try job.receive(#"{"t":"event","kind":"done","number":"NEW-123"}"#)
-        try job.receive(#"{"t":"result","items":[{"serial":"A101","status":"filed","application_number":"OLD-123"},{"serial":"A102","status":"filed","application_number":"456"},{"serial":"A103","status":"pending","application_number":"789"}]}"#)
+        try job.receive(#"{"t":"result","items":[{"serial":"A101","status":"filed","application_number":"OLD-123","submitted":false},{"serial":"A102","status":"filed","application_number":"456","submitted":true},{"serial":"A103","status":"pending","application_number":"789","submitted":false}]}"#)
         XCTAssertEqual(job.submittedNumber(for: "A101"), "NEW-123")
         XCTAssertEqual(job.submittedNumber(for: "A102"), "456")
         XCTAssertNil(job.submittedNumber(for: "A103"))
         XCTAssertNil(job.submittedNumber(for: "missing"))
+    }
+
+    @MainActor
+    func testFailedRefileAndLegacyResultsDoNotClaimSubmission() async throws {
+        let job = FilingJob()
+        try job.receive(#"{"t":"event","kind":"row","serial":"A101"}"#)
+        try job.receive(#"{"t":"event","kind":"error","text":"Read-back failed"}"#)
+        try job.receive(#"{"t":"result","items":[{"serial":"A101","status":"filed","application_number":"OLD-123","submitted":false},{"serial":"A102","status":"filed","application_number":"OLD-456"},{"serial":"A103","status":"filed","application_number":"OLD-789","submitted":null},{"serial":"A104","status":"filed","application_number":"","submitted":true}]}"#)
+        for serial in ["A101", "A102", "A103", "A104"] {
+            XCTAssertNil(job.submittedNumber(for: serial))
+        }
+        XCTAssertTrue(job.result?.items.prefix(3).allSatisfy { !$0.submitted } == true)
+        XCTAssertTrue(job.progress.groups[0].hasFailure)
     }
 
     @MainActor

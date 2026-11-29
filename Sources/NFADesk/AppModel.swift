@@ -5,7 +5,15 @@ import SwiftTerm
 @MainActor
 final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelegate {
     @Published var section: Section = .inventory
-    @Published var workspace: URL?
+    @Published var workspace: URL? {
+        didSet {
+            if workspace != oldValue {
+                lastApprovals = nil
+                lastApprovalsAt = nil
+                lastApprovalsBaseline = []
+            }
+        }
+    }
     @Published var snapshot = Snapshot()
     @Published var loading = false
     @Published var error: String?
@@ -40,6 +48,7 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
     /// The last Check approvals result this session (set by endRun), shown on the Approvals page.
     @Published var lastApprovals: ApprovalsReport?
     @Published var lastApprovalsAt: Date?
+    @Published var lastApprovalsBaseline: Set<String> = []
 
     func openFiling(_ serials: [String] = [], force: Bool = false) {
         filingPreselect = serials

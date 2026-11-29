@@ -24,7 +24,7 @@ struct BridgePrompt: Identifiable, Equatable {
     let deliberate: Bool
     /// Clicks and keys only count once the prompt has been on screen a moment (ui.py drops typed-ahead keys too).
     let shown = Date()
-    var armed: Bool { Date().timeIntervalSince(shown) > 0.4 }
+    var armed: Bool { Date().timeIntervalSince(shown) > 1.0 }
 }
 
 struct BridgeEvent: Decodable {

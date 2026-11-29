@@ -23,6 +23,7 @@ struct BrowserJobSheet: View {
     @State private var picked: Set<String> = []
     @State private var fetch = true
     @State private var armed = false
+    @State private var startError: String?
 
     private var queued: [InventoryItem] { model.snapshot.items.filter { $0.status.isEmpty || $0.status == "queued" } }
     private var filed: [InventoryItem] { model.snapshot.items.filter { $0.status == "filed" || $0.status == "pending" } }
@@ -31,6 +32,8 @@ struct BrowserJobSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(mode.title).font(.title2.bold())
             intro
+            if model.running { Text("Finish the classic helper session first.").foregroundStyle(.red) }
+            else if let startError { Text(startError).foregroundStyle(.red) }
             Spacer(minLength: 0)
             HStack {
                 Button("Cancel") { dismiss() }
@@ -56,7 +59,7 @@ struct BrowserJobSheet: View {
     }
 
     private var canStart: Bool {
-        guard armed, model.workspace != nil, model.activeRun == nil else { return false }
+        guard armed, !model.running, model.workspace != nil, model.activeRun == nil else { return false }
         switch mode {
         case .practice: return !practiceSerial.isEmpty
         case .approvals: return true
@@ -103,18 +106,20 @@ struct BrowserJobSheet: View {
 
     private func start() {
         guard canStart else { return }
+        let started: Bool
         switch mode {
         case .practice:
-            model.beginRun(.practice, serials: [practiceSerial],
+            started = model.beginRun(.practice, serials: [practiceSerial],
                            payload: ["job": "practice", "serial": practiceSerial, "confirmed": true])
         case .approvals:
-            model.beginRun(.approvals, serials: [], payload: ["job": "approvals", "confirmed": true])
+            started = model.beginRun(.approvals, serials: [], payload: ["job": "approvals", "confirmed": true])
         case .cleoPackets:
             let serials = filed.filter { picked.contains($0.serial) }.map(\.serial)
-            model.beginRun(.cleoPackets, serials: serials,
+            started = model.beginRun(.cleoPackets, serials: serials,
                            payload: ["job": "cleo_packets", "serials": serials, "fetch": fetch])
         }
-        dismiss()
+        if started { dismiss() }
+        else { startError = "Finish the classic helper session first." }
     }
 }
 

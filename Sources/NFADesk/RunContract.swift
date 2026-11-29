@@ -22,12 +22,14 @@ final class ActiveRun: ObservableObject, Identifiable {
     let kind: RunKind
     /// Serials this run works on, in order (empty for Check approvals).
     let serials: [String]
+    let baseline: [String: String]
     let started = Date()
     let job = FilingJob()
 
-    init(kind: RunKind, serials: [String]) {
+    init(kind: RunKind, serials: [String], baseline: [String: String] = [:]) {
         self.kind = kind
         self.serials = serials
+        self.baseline = baseline
     }
 }
 
@@ -35,11 +37,16 @@ extension AppModel {
     /// Starts a filing.py job and hands the window to RunModeView. `payload` is the job's JSON (see filing.py):
     /// file: ["serials", "ssn", "force", "confirmed": true]; practice: ["job": "practice", "serial", "confirmed": true];
     /// approvals: ["job": "approvals", "confirmed": true]; cleoPackets: ["job": "cleo_packets", "serials", "fetch"].
-    func beginRun(_ kind: RunKind, serials: [String], payload: [String: Any]) {
-        guard activeRun == nil, let workspace else { return }
-        let run = ActiveRun(kind: kind, serials: serials)
+    @discardableResult
+    func beginRun(_ kind: RunKind, serials: [String], payload: [String: Any]) -> Bool {
+        guard !running, activeRun == nil, let workspace else { return false }
+        let baseline = snapshot.items.reduce(into: [String: String]()) { statuses, item in
+            statuses[item.serial] = item.status == "approved" && item.built ? "approved+built" : item.status
+        }
+        let run = ActiveRun(kind: kind, serials: serials, baseline: baseline)
         activeRun = run
         run.job.start(workspace: workspace, job: payload)
+        return true
     }
 
     /// Leaves run mode once the job has finished (Done button). Never call it while `job.running`.
@@ -48,6 +55,9 @@ extension AppModel {
         if run.kind == .approvals, let report = run.job.approvals {
             lastApprovals = report
             lastApprovalsAt = Date()
+            lastApprovalsBaseline = Set(run.baseline.compactMap { serial, status in
+                status == "approved" || status == "approved+built" ? serial : nil
+            })
         }
         activeRun = nil
         didWrite("\(run.kind.title) finished; inventory refreshed")

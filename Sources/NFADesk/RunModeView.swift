@@ -19,7 +19,7 @@ private struct RunWorkspace: View {
     private var completedSerials: [String] {
         if run.kind == .practice, !job.running, job.result != nil, job.error == nil, !job.stopRequested { return run.serials }
         return run.serials.filter { serial in
-            job.submittedNumber(for: serial) != nil || job.progress.groups.contains { $0.serial == serial && $0.completed }
+            job.submittedNumber(for: serial) != nil || (run.kind == .practice && job.progress.groups.contains { $0.serial == serial && $0.completed })
         }
     }
     private var currentSerial: String? {
@@ -123,7 +123,14 @@ private struct RunWorkspace: View {
         let group = job.progress.groups.last { $0.serial == serial }
         if group?.hasFailure == true { return ("Failed · needs attention", "exclamationmark.triangle", .red) }
         if !job.running {
-            return (serial == currentSerial && job.error != nil && !job.stopRequested ? "Failed · needs attention" : "Stopped", "stop.circle", .secondary)
+            if serial == currentSerial && job.error != nil && !job.stopRequested {
+                return ("Failed · needs attention", "exclamationmark.triangle", .red)
+            }
+            if let item = job.result?.items.first(where: { $0.serial == serial }),
+               item.status == "filed", !item.application_number.isEmpty {
+                return ("Already filed · \(item.application_number)", "clock.arrow.circlepath", .secondary)
+            }
+            return ("Stopped", "stop.circle", .secondary)
         }
         if serial == currentSerial {
             let text = job.progress.yourTurn || job.question != nil ? "Waiting for you" : group?.pages.last?.name ?? phaseTitle
@@ -273,11 +280,18 @@ private struct RunWorkspace: View {
                 ForEach(result.items) { item in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(item.serial).font(.system(.headline, design: .monospaced))
-                        if item.status == "filed" && !item.application_number.isEmpty {
-                            Label("Submitted · \(item.application_number)", systemImage: "checkmark.circle").foregroundStyle(.green)
+                        if let number = job.submittedNumber(for: item.serial) {
+                            Label("Submitted · \(number)", systemImage: "checkmark.circle").foregroundStyle(.green)
                         } else {
-                            Text(item.status == "pending" ? "Needs attention · check the eForms dashboard before trying again"
+                            if job.progress.groups.last(where: { $0.serial == item.serial })?.hasFailure == true {
+                                Label("Failed · needs attention", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                            }
+                            if item.status == "filed" && !item.application_number.isEmpty {
+                                Text("Already filed · \(item.application_number)").foregroundStyle(.secondary)
+                            } else {
+                                Text(item.status == "pending" ? "Needs attention · check the eForms dashboard before trying again"
                                  : item.status.isEmpty || item.status == "queued" ? "Not submitted · queued" : item.status.capitalized).foregroundStyle(.secondary)
+                            }
                         }
                     }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.background, in: RoundedRectangle(cornerRadius: 8))
                 }

@@ -16,7 +16,7 @@ check passes). They still log in, enter the emailed code and the PIN in the brow
     {"t": "stamped", "serial": str, "people": int}            5320.23s made and checked (dated today)
     {"t": "event", "kind": step|info|ok|warn|error|banner|section|row|expect|done, "text": str, ...}   atf.emit
     {"t": "question", "id": int, "kind": "continue" | "yesno" | "text", "text": str}   atf.ask
-    {"t": "result", "items": [{"serial", "status", "application_number"}], "packets": [...], "cleo_later": int}
+    {"t": "result", "items": [{"serial", "status", "application_number", "submitted"}], "packets": [...], "cleo_later": int}
     {"t": "approvals", ...}  the Check approvals report (see approvals()); questions ask before recording anything
     {"t": "error", "message": str}                            nothing (more) was done; the batch stopped
 Interrupt (SIGINT) = Ctrl-C: file_rows still logs out and closes the browser. Python 3.9-compatible.
@@ -109,7 +109,7 @@ def run(atf, ui, job):
     send(t="phase", name="browser")
     opts = SimpleNamespace(dry=False, submit=True, auto_affirm=True, skip_ssn=not job.get("ssn"), capture=False,
                            force=force, cleo=True)
-    before = {rows[i]["serial_number"]: rows[i]["status"] for i in indices}
+    before = {rows[i]["serial_number"]: (rows[i]["status"], rows[i]["application_number"]) for i in indices}
     try:
         atf.file_rows(rows, indices, opts)
     finally:
@@ -117,11 +117,15 @@ def run(atf, ui, job):
         after = atf.load_rows()
         items = [{"serial": r["serial_number"], "status": r["status"], "application_number": r["application_number"]}
                  for r in after if r["serial_number"] in before]
-        filed = [x["serial"] for x in items if x["status"] == "filed" and before[x["serial"]] != "filed"]
+        for item in items:
+            old_status, old_number = before[item["serial"]]
+            item["submitted"] = item["status"] == "filed" and (
+                old_status != "filed" or bool(item["application_number"] and item["application_number"] != old_number))
+        submitted = [item["serial"] for item in items if item["submitted"]]
         packets, later = [], 0
-        if filed and atf.cleo_packet_after_batch():
-            packets = _packets(atf, filed)
-        elif filed:
+        if submitted and atf.cleo_packet_after_batch():
+            packets = _packets(atf, submitted)
+        elif submitted:
             later = len(atf.cleo_unpacked(after))
         send(t="result", items=items, packets=packets, cleo_later=later)
         try:

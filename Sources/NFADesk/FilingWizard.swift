@@ -29,7 +29,8 @@ struct FilingWizard: View {
                 .foregroundStyle(.secondary)
             Divider()
             if step == 0 { pick } else { review }
-            if let error { Text(error).foregroundStyle(.red) }
+            if model.running { Text("Finish the classic helper session first.").foregroundStyle(.red) }
+            else if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Button("Cancel") { dismiss() }.disabled(working)
                 Spacer()
@@ -151,15 +152,18 @@ struct FilingWizard: View {
     }
 
     private var canStart: Bool {
-        armed && !working && model.workspace != nil && model.activeRun == nil
+        armed && !working && !model.running && model.workspace != nil && model.activeRun == nil
             && plan?.problems.isEmpty == true && plan?.items.isEmpty == false
             && (!force || refileAck)
     }
 
     private func start() {
         guard canStart else { return }
-        model.beginRun(.file, serials: serials,
-                       payload: ["serials": serials, "ssn": ssn, "force": force, "confirmed": true])
-        dismiss()
+        if model.beginRun(.file, serials: serials,
+                          payload: ["serials": serials, "ssn": ssn, "force": force, "confirmed": true]) {
+            dismiss()
+        } else {
+            error = "Finish the classic helper session first."
+        }
     }
 }

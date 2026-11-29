@@ -39,9 +39,9 @@ struct ApprovalsPage: View {
     private var built: [InventoryItem] { model.snapshot.items.filter { $0.status == "approved" && $0.built } }
     private var waiting: [InventoryItem] { model.snapshot.items.filter { $0.status == "filed" } }
 
-    private var newlyApproved: [ApprovalsReport.Approved] {
-        guard let report = model.lastApprovals else { return [] }
-        return report.matched + report.differs + report.unknown
+    private var newlyApproved: [InventoryItem] {
+        guard model.lastApprovals != nil else { return [] }
+        return model.snapshot.items.filter { $0.status == "approved" && !model.lastApprovalsBaseline.contains($0.serial) }
     }
     private var subtitle: String {
         let checked: String
@@ -56,10 +56,10 @@ struct ApprovalsPage: View {
     }
     private var resultTitle: String {
         switch newlyApproved.count {
-        case 0: return "No new approvals this time."
-        case 1: return "One approval. A little closer."
-        case 2: return "Two approvals. A little closer."
-        default: return "\(newlyApproved.count) approvals. A little closer."
+        case 0: return "No new approvals"
+        case 1: return "One new approval. A little closer."
+        case 2: return "Two new approvals. A little closer."
+        default: return "\(newlyApproved.count) new approvals. A little closer."
         }
     }
 
@@ -72,9 +72,12 @@ struct ApprovalsPage: View {
                         Button { model.browserJob = .approvals } label: { Label("Check approvals", systemImage: "arrow.clockwise") }
                             .buttonStyle(.borderedProminent).tint(.blue).disabled(!model.ready || model.running || model.activeRun != nil)
                     }
-                    if model.lastApprovals != nil {
+                    if let report = model.lastApprovals {
                         resultBanner
                         newlyApprovedTable
+                        DisclosureGroup("All approvals on eForms") {
+                            ApprovalsReportView(report: report)
+                        }
                     }
                     nextUp {
                         withAnimation { scroll.scrollTo("approved-items", anchor: .top) }
@@ -119,8 +122,8 @@ struct ApprovalsPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(resultTitle).font(.title3.bold())
                 Text(newlyApproved.isEmpty
-                     ? "Your inventory has been updated."
-                     : "Approval PDFs are saved. Your inventory has been updated.")
+                     ? "No additional items in your inventory are approved."
+                     : "\(newlyApproved.count) newly approved \(newlyApproved.count == 1 ? "item is" : "items are") recorded in your inventory.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
@@ -130,27 +133,18 @@ struct ApprovalsPage: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(.green.opacity(0.18)))
     }
 
-    private func snapshotItem(for approval: ApprovalsReport.Approved) -> InventoryItem? {
-        model.snapshot.items.first { $0.serial.caseInsensitiveCompare(approval.serial) == .orderedSame }
-    }
-
     private var newlyApprovedTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             LibraryHeading(title: "Newly approved", count: newlyApproved.count)
             if newlyApproved.isEmpty { empty("No new approvals found in this check.") }
             else {
                 Table(newlyApproved) {
-                    TableColumn("Item") { approval in
-                        if let item = snapshotItem(for: approval) { itemLabel(item) }
-                        else { Text(approval.serial).fontWeight(.medium).textSelection(.enabled) }
-                    }
-                    TableColumn("Application number") { approval in
-                        Text(dateText(snapshotItem(for: approval)?.application ?? ""))
-                    }
-                    TableColumn("Filed") { approval in Text(dateText(snapshotItem(for: approval)?.filed ?? "")) }
-                    TableColumn("Approved") { approval in Text(dateText(approval.approved)) }
-                    TableColumn("Approval PDF") { approval in
-                        if let item = snapshotItem(for: approval), !item.pdf.isEmpty {
+                    TableColumn("Item") { item in itemLabel(item) }
+                    TableColumn("Application number") { item in Text(dateText(item.application)) }
+                    TableColumn("Filed") { item in Text(dateText(item.filed)) }
+                    TableColumn("Approved") { item in Text(dateText(item.approved)) }
+                    TableColumn("Approval PDF") { item in
+                        if !item.pdf.isEmpty {
                             Button("Open PDF", systemImage: "doc.richtext") {
                                 openDocument(item.pdf, workspace: model.workspace)
                             }.buttonStyle(.link).tint(.secondary)

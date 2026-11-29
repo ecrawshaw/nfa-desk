@@ -60,7 +60,52 @@ def test_batch_stamps_files_and_reports_the_result(configured, events, monkeypat
     assert any(e["t"] == "question" and e["kind"] == "continue" for e in ev)
     res = next(e for e in ev if e["t"] == "result")
     assert {(i["serial"], i["status"]) for i in res["items"]} == {("S1", "filed"), ("S2", "")}
+    assert {i["serial"]: i["submitted"] for i in res["items"]} == {"S1": True, "S2": False}
+    assert res["cleo_later"] == 1
     assert (atf.OUT / "5320.23_S1.pdf").exists()
+
+
+@pytest.mark.parametrize("automatic_packets", [True, False])
+def test_failed_forced_refile_is_history_and_makes_no_packet(configured, events, monkeypatch, automatic_packets):
+    queue(("S1", "9", "filed", "OLD123"))
+
+    def fake_file_rows(rows, todo, opts):
+        assert opts.force and opts.submit
+        raise RuntimeError("read-back failed")
+
+    monkeypatch.setattr(atf, "file_rows", fake_file_rows)
+    monkeypatch.setattr(atf, "cleo_packet_after_batch", lambda: automatic_packets)
+    monkeypatch.setattr(atf, "cleo_packets", lambda *a: pytest.fail("packet made for a failed attempt"))
+    with pytest.raises(RuntimeError, match="read-back failed"):
+        filing.run(atf, ui, {"serials": ["S1"], "force": True, "confirmed": True})
+    res = next(e for e in events() if e["t"] == "result")
+    assert res["items"] == [{"serial": "S1", "status": "filed", "application_number": "OLD123", "submitted": False}]
+    assert res["packets"] == [] and res["cleo_later"] == 0
+
+
+@pytest.mark.parametrize("automatic_packets", [True, False])
+def test_successful_forced_refile_uses_new_number_for_packets(configured, events, monkeypatch, automatic_packets):
+    queue(("S1", "9", "filed", "OLD123"), ("S2", "22", "filed", "OTHER123"))
+    packet_calls = []
+
+    def fake_file_rows(rows, todo, opts):
+        assert opts.force and opts.submit
+        rows[todo[0]].update(status="filed", application_number="NEW456")
+        atf.save_rows(rows)
+
+    def fake_packets(serials):
+        packet_calls.append(serials)
+        return [(1, atf.OUT / "cleo.pdf", 1, [])]
+
+    monkeypatch.setattr(atf, "file_rows", fake_file_rows)
+    monkeypatch.setattr(atf, "cleo_packet_after_batch", lambda: automatic_packets)
+    monkeypatch.setattr(atf, "cleo_packets", fake_packets)
+    filing.run(atf, ui, {"serials": ["S1"], "force": True, "confirmed": True})
+    res = next(e for e in events() if e["t"] == "result")
+    assert res["items"] == [{"serial": "S1", "status": "filed", "application_number": "NEW456", "submitted": True}]
+    assert packet_calls == ([["S1"]] if automatic_packets else [])
+    assert len(res["packets"]) == (1 if automatic_packets else 0)
+    assert res["cleo_later"] == (0 if automatic_packets else 2)  # every filed form still without a packet: S1 and S2
 
 
 def test_practice_never_submits(configured, events, monkeypatch):
