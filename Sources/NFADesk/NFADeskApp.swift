@@ -60,6 +60,9 @@ struct NFADeskApp: App {
                 Button("Refresh Inventory") { model.refresh() }.keyboardShortcut("r")
             }
             CommandMenu("Debug") {
+                Button("Show run logs") { RunLog.showFolder() }
+                Button("Open last run log") { RunLog.openLast() }
+                Divider()
                 Button("Preview run screen (sample data)") { openWindow(id: "run-preview") }
                 Button("Classic helper (terminal)…") {
                     model.classicTerminal = true

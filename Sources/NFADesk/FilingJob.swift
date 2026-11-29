@@ -96,6 +96,18 @@ final class FilingJob: ObservableObject {
     }
     @Published private(set) var activity: [Activity] = []
     @Published private(set) var stopRequested = false
+    @Published private(set) var logURL: URL?
+    @Published private(set) var logError: String?
+    private let logDirectory: URL
+    private var runLog: RunLog?
+
+    init(logDirectory: URL = RunLog.directory) {
+        self.logDirectory = logDirectory
+    }
+
+    private func reportLogError(_ error: Error) {
+        logError = "The run log could not be saved: \(error.localizedDescription)"
+    }
 
     /// A current-run done event is authoritative; a result must explicitly identify a new submission.
     func submittedNumber(for serial: String) -> String? {
@@ -137,8 +149,14 @@ final class FilingJob: ObservableObject {
     /// Any filing.py job: {"job": "practice" | "approvals" | "cleo_packets", ...} (see filing.py's docstring).
     func start(workspace: URL, job: [String: Any]) {
         guard !running else { return }
+        do {
+            let log = try RunLog(directory: logDirectory, kind: job["job"] as? String ?? "file")
+            runLog = log
+            logURL = log.url
+        } catch { reportLogError(error) }
         guard let script = Bundle.main.url(forResource: "filing", withExtension: "py") else {
             error = "The app's filing script is missing. Rebuild the Mac app."
+            runLog = nil
             return
         }
         let process = Process()
@@ -158,20 +176,26 @@ final class FilingJob: ObservableObject {
             self.process = process
             input = stdin.fileHandleForWriting
             running = true
+            let log = runLog
             // Both pipes must drain concurrently, even when one has no output.
             let readers = DispatchGroup()
             readers.enter()
             DispatchQueue.global(qos: .utility).async {
                 Self.read(stderr.fileHandleForReading) { line in
+                    do { try log?.stderr(line) }
+                    catch { DispatchQueue.main.async { self.reportLogError(error) } }
                     DispatchQueue.main.async { self.appendDetail(line) }
                 }
                 readers.leave()
             }
             DispatchQueue.global(qos: .userInitiated).async {
                 Self.read(stdout.fileHandleForReading) { line in
+                    let date = Date()
+                    do { try log?.stdout(line, at: date) }
+                    catch { DispatchQueue.main.async { self.reportLogError(error) } }
                     do {
                         let message = try FilingMessage.parse(line)
-                        DispatchQueue.main.async { self.receive(message, line: line) }
+                        DispatchQueue.main.async { self.receive(message, line: line, at: date) }
                     } catch {
                         DispatchQueue.main.async { self.error = "Invalid filing response: \(error.localizedDescription)" }
                     }
@@ -184,6 +208,7 @@ final class FilingJob: ObservableObject {
         } catch {
             self.error = error.localizedDescription
             if running { process.interrupt() }
+            else { runLog = nil }
         }
     }
 
@@ -209,6 +234,8 @@ final class FilingJob: ObservableObject {
         guard running, question?.id == id else { return }
         do {
             try send(["id": id, "value": value])
+            do { try runLog?.answer(id: id, kind: question?.kind, value: value) }
+            catch { reportLogError(error) }
             question = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -253,6 +280,7 @@ final class FilingJob: ObservableObject {
         try? input?.close()
         input = nil
         process = nil
+        runLog = nil
         if result == nil && approvals == nil && error == nil {
             error = "The filing helper ended without a result (exit \(status)). Check the activity log and the eForms dashboard before trying again."
         }

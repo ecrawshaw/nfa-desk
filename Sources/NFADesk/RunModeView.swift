@@ -274,11 +274,46 @@ private struct RunWorkspace: View {
     }
     private var phaseTitle: String { job.progress.runSubtitle(phase: job.phase) }
 
+    private var needsAttention: Bool {
+        job.error != nil || job.stopRequested || job.logError != nil
+            || (isFiling && completedSerials.count < run.serials.count)
+            || (run.kind == .file && job.result?.items.contains(where: { !$0.submitted }) == true)
+    }
+
+    private var diagnosticEvents: [FilingJob.Activity] {
+        job.activity.filter { $0.message.t == "error" || ["error", "warn"].contains($0.message.kind ?? "") }
+    }
+
+    private var diagnostics: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("What went wrong", systemImage: "exclamationmark.triangle").font(.headline)
+            if let error = job.error { Text(error).foregroundStyle(.red) }
+            if let error = job.logError { Text(error).foregroundStyle(.red) }
+            if job.stopRequested { Text("The run was stopped before it finished.") }
+            if isFiling && completedSerials.count < run.serials.count {
+                Text("\(run.serials.count - completedSerials.count) item(s) did not complete. Check the eForms dashboard before trying again.")
+            }
+            ForEach(diagnosticEvents) { entry in
+                Text(activityText(entry.message)).foregroundStyle(entry.message.kind == "warn" ? Color.orange : .red)
+            }
+            if !job.details.isEmpty {
+                Text("Last 20 stderr lines").font(.subheadline.bold())
+                Text(job.details.suffix(20).joined(separator: "\n"))
+                    .font(.system(.caption, design: .monospaced))
+            }
+            Button("Show run log in Finder") {
+                if let url = job.logURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            }.disabled(job.logURL == nil)
+        }.textSelection(.enabled).padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.3)))
+    }
+
     private var outcome: some View {
         VStack(alignment: .leading, spacing: 18) {
             eyebrow("SESSION ENDED")
-            Label(job.stopRequested ? "Run stopped" : job.error != nil ? "Run needs attention" : "Run complete",
-                  systemImage: job.error != nil ? "exclamationmark.triangle" : job.stopRequested ? "stop.circle" : "checkmark.circle").font(.title.bold())
+            Label(job.stopRequested ? "Run stopped" : needsAttention ? "Run needs attention" : "Run complete",
+                  systemImage: needsAttention ? "exclamationmark.triangle" : "checkmark.circle").font(.title.bold())
             if run.kind == .practice { Text("Nothing was submitted. Your item stays queued; any draft remains in your eForms dashboard.").foregroundStyle(.secondary) }
             if let error = job.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if let result = job.result {
@@ -316,6 +351,7 @@ private struct RunWorkspace: View {
                         .font(.callout).foregroundStyle(.red)
                 }
             }
+            if needsAttention { diagnostics }
             Button("Done") { model.endRun() }.buttonStyle(.borderedProminent)
         }.textSelection(.enabled)
     }
