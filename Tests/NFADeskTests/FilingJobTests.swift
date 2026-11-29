@@ -20,7 +20,7 @@ final class FilingJobTests: XCTestCase {
         XCTAssertTrue(job.progress.lastFinishedGroup?.reads.allSatisfy(\.ok) == true)
         XCTAssertEqual(job.progress.groups.last?.serial, "EX1-0013")
         XCTAssertTrue(job.progress.yourTurn)
-        XCTAssertEqual(job.progress.runStep(phase: job.phase), .signIn)
+        XCTAssertEqual(job.progress.runStep(phase: job.phase), .sign)
         XCTAssertEqual(job.question?.kind, "yesno")
         job.answer(1, "yes")
         XCTAssertEqual(job.question?.id, 1)

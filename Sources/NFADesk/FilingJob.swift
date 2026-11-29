@@ -50,6 +50,10 @@ struct FilingMessage: Decodable {
     let packets: [FilingResult.Packet]?
     let cleo_later: Int?
 
+    var isBrowserFinish: Bool {
+        kind == "continue" && (text ?? "").lowercased().contains("log out and close the browser")
+    }
+
     static func parse(_ line: String) throws -> FilingMessage {
         try JSONDecoder().decode(Self.self, from: Data(line.utf8))
     }

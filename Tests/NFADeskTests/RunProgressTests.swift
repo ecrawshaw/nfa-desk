@@ -24,6 +24,93 @@ final class RunProgressTests: XCTestCase {
         XCTAssertTrue(state.browserInstruction.isEmpty)
     }
 
+    private static let submitBanner = "Signed & submitted. In the browser: enter the 6-digit code from your email and click Verify, then enter your eForms PIN and click Submit. Waiting up to 15 min..."
+
+    @MainActor
+    func testRealItemSequencesThroughStateAndJobReplay() async throws {
+        let job = FilingJob()
+        var state = FilingState()
+        func replay(_ fields: [String: Any]) throws {
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            job.replay([String(decoding: data, as: UTF8.self)])
+            if fields["t"] as? String == "event" {
+                state.apply(try JSONDecoder().decode(BridgeEvent.self, from: data))
+            }
+            XCTAssertEqual(job.progress, state)
+            XCTAssertNil(job.error)
+        }
+        try replay(["t": "phase", "name": "browser"])
+        XCTAssertEqual(state.runStep(phase: job.phase), .signIn)
+        for (index, attachment) in ["Trust document", "Attachments"].enumerated() {
+            try replay(["t": "event", "kind": "row", "serial": "A\(index)"])
+            // The first item waits for sign-in; later ones reuse the signed-in browser.
+            XCTAssertEqual(state.runStep(phase: job.phase), index == 0 ? .signIn : .fillAndVerify)
+            XCTAssertFalse(state.currentGroupComplete)
+            let sections: [(String, FilingState.RunStep)] = [
+                ("Applicant type", .fillAndVerify), ("Intended use", .fillAndVerify),
+                ("Application", .fillAndVerify), ("Applicant", .fillAndVerify),
+                ("Responsible person", .fillAndVerify), ("Responsible person 2", .fillAndVerify),
+                ("CLEO", .fillAndVerify), ("Firearm: manufacturer", .fillAndVerify),
+                ("Firearm: details", .fillAndVerify), ("Firearm: supporting documents", .upload),
+                (attachment, .upload), ("Read-back check", .upload), ("Certify", .sign)
+            ]
+            var previous = state.runStep(phase: job.phase)
+            for (page, expected) in sections {
+                try replay(["t": "event", "kind": "section", "name": page])
+                XCTAssertEqual(state.runStep(phase: job.phase), expected, page)
+                XCTAssertGreaterThanOrEqual(expected.rawValue, previous.rawValue)
+                previous = expected
+                let subtitle = page == "Read-back check" ? "Checking every field before signing"
+                    : expected == .sign ? "Signing"
+                    : "\(expected == .upload ? "Uploading" : "Filling"): \(page)"
+                XCTAssertEqual(state.runSubtitle(phase: job.phase), subtitle)
+            }
+            try replay(["t": "event", "kind": "banner", "text": Self.submitBanner])
+            XCTAssertTrue(state.yourTurn)
+            XCTAssertEqual(state.browserInstruction, Self.submitBanner)
+            XCTAssertEqual(state.runStep(phase: job.phase), .sign)
+            XCTAssertFalse(state.stepComplete(.sign, phase: job.phase))
+            try replay(["t": "event", "kind": "done", "number": "2026-\(index)"])
+            XCTAssertTrue(state.currentGroupComplete)
+            XCTAssertFalse(state.yourTurn)
+            XCTAssertTrue(state.browserInstruction.isEmpty)
+            XCTAssertEqual(state.runSubtitle(phase: job.phase), "Submitted · 2026-\(index)")
+            XCTAssertTrue(FilingState.RunStep.allCases.allSatisfy { state.stepComplete($0, phase: job.phase) })
+        }
+        try replay(["t": "event", "kind": "section", "name": "CLEO copies of the Form 1s"])
+        try replay(["t": "event", "kind": "step", "text": "Downloading CLEO copies"])
+        try replay(["t": "question", "id": 42, "kind": "continue", "text": "Press Enter to log out and close the browser..."])
+        XCTAssertEqual(state.runStep(phase: job.phase), .sign)
+        XCTAssertEqual(state.runSubtitle(phase: job.phase), "Submitted · 2026-1")
+        XCTAssertTrue(FilingState.RunStep.allCases.allSatisfy { state.stepComplete($0, phase: job.phase) })
+        XCTAssertTrue(job.question?.isBrowserFinish == true)
+        XCTAssertEqual(job.question?.id, 42)
+        XCTAssertTrue(job.running)
+        try replay(["t": "phase", "name": "result"])
+        XCTAssertEqual(state.runSubtitle(phase: job.phase), "Submitted · 2026-1")
+    }
+
+    func testSubmitBannerAdvancesToSignAndLateSectionsCannotRegress() throws {
+        var state = FilingState()
+        state.apply(try event(#"{"t":"event","kind":"section","name":"Applicant"}"#))
+        let data = try JSONSerialization.data(withJSONObject: ["t": "event", "kind": "banner", "text": Self.submitBanner])
+        state.apply(try JSONDecoder().decode(BridgeEvent.self, from: data))
+        XCTAssertEqual(state.runStep(phase: "browser"), .sign)
+        state.apply(try event(#"{"t":"event","kind":"section","name":"Applicant"}"#))
+        XCTAssertEqual(state.runStep(phase: "browser"), .sign)
+        state.apply(try event(#"{"t":"event","kind":"section","name":"Trust document"}"#))
+        XCTAssertEqual(state.runStep(phase: "browser"), .sign)
+    }
+
+    func testFinishQuestionRequiresContinueAndLogoutInstruction() throws {
+        for (kind, text, finish) in [("continue", "Press Enter to log out and close the browser...", true),
+                                     ("continue", "Continue?", false),
+                                     ("yesno", "Log out and close the browser?", false)] {
+            let data = try JSONSerialization.data(withJSONObject: ["t": "question", "kind": kind, "id": 7, "text": text])
+            XCTAssertEqual(try FilingMessage.parse(String(decoding: data, as: UTF8.self)).isBrowserFinish, finish)
+        }
+    }
+
     func testPracticeDoneWithoutANumberAndPreviousFinishedItemAreSeparateFromCurrent() throws {
         var state = FilingState()
         state.apply(try event(#"{"t":"event","kind":"row","serial":"A101"}"#))

@@ -23,13 +23,12 @@ private struct RunWorkspace: View {
         }
     }
     private var currentSerial: String? {
-        if let group = job.progress.groups.last(where: { run.serials.contains($0.serial) }),
-           !completedSerials.contains(group.serial) { return group.serial }
+        if let group = job.progress.groups.last(where: { run.serials.contains($0.serial) }) { return group.serial }
         return run.serials.first { !completedSerials.contains($0) } ?? run.serials.last
     }
     private var currentItem: InventoryItem? { model.snapshot.items.first { $0.serial == currentSerial } }
     private var waitingForBrowser: Bool {
-        job.running && !job.stopRequested && job.phase == "browser" && (job.progress.yourTurn || step == .signIn)
+        job.running && !job.stopRequested && !job.progress.currentGroupComplete && job.phase == "browser" && (job.progress.yourTurn || step == .signIn)
     }
     private var progressValue: Double {
         if !job.running && job.error == nil && !job.stopRequested { return 1 }
@@ -191,9 +190,17 @@ private struct RunWorkspace: View {
                     Text(pages.last?.name ?? phaseTitle).foregroundStyle(.secondary)
                 }
             }
+            if isFiling && job.progress.currentGroupComplete {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(job.progress.groups.last?.number == nil ? "Complete" : "Submitted", systemImage: "checkmark.circle.fill")
+                        .font(.title2.bold()).foregroundStyle(.green)
+                    Text(phaseTitle).foregroundStyle(.secondary)
+                }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
             if waitingForBrowser { yourTurn }
             JobQuestionView(job: job)
-            if job.stopRequested || (!waitingForBrowser && job.question == nil) {
+            if job.stopRequested || (!job.progress.currentGroupComplete && !waitingForBrowser && job.question == nil) {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(job.stopRequested ? "Logging out and saving progress…" : pages.last?.name ?? phaseTitle)
@@ -213,14 +220,16 @@ private struct RunWorkspace: View {
     private var stepper: some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(FilingState.RunStep.allCases, id: \.rawValue) { item in
+                let complete = job.progress.stepComplete(item, phase: job.phase)
+                let active = item == step && !complete
                 VStack(spacing: 8) {
-                    Text(item.rawValue < step.rawValue ? "✓" : "\(item.rawValue + 1)")
+                    Text(complete ? "✓" : "\(item.rawValue + 1)")
                         .font(.caption.weight(.semibold)).frame(width: 27, height: 27)
-                        .foregroundStyle(item == step ? Color.white : item.rawValue < step.rawValue ? .green : .secondary)
-                        .background(item == step ? Color.accentColor : Color.secondary.opacity(0.1), in: Circle())
-                    Text(item.title).font(.caption2).foregroundStyle(item == step ? Color.accentColor : .secondary)
+                        .foregroundStyle(active ? Color.white : complete ? .green : .secondary)
+                        .background(active ? Color.accentColor : Color.secondary.opacity(0.1), in: Circle())
+                    Text(item.title).font(.caption2).foregroundStyle(active ? Color.accentColor : .secondary)
                 }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(item.title), \(item == step ? "current step" : item.rawValue < step.rawValue ? "complete" : "up next")")
+                    .accessibilityLabel("\(item.title), \(complete ? "complete" : active ? "current step" : "up next")")
             }
         }.padding(.vertical, 8)
     }
@@ -229,10 +238,14 @@ private struct RunWorkspace: View {
         VStack(alignment: .leading, spacing: 18) {
             Label("YOUR TURN", systemImage: "circle.fill").font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
             Text(browserHeading).font(.title2.bold())
-            Label(step == .sign ? "Enter the emailed code and your signing PIN directly in eForms. We'll wait for its confirmation."
+            Label(step == .sign ? "1. Enter the 6-digit code from your email and click Verify.\n2. Enter your eForms PIN and click Submit."
                   : "Sign in to eForms and enter the emailed code there when asked. Your login stays in the browser.", systemImage: "macwindow")
                 .font(.callout).foregroundStyle(.secondary).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.background, in: RoundedRectangle(cornerRadius: 8))
+            if step == .sign {
+                Text("We're waiting for eForms' confirmation (up to 15 minutes). If eForms says the PIN is wrong, just enter it again there.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             if let browser = browserApplication {
                 Button { browser.activate(options: [.activateAllWindows]) } label: {
                     Label("Bring browser forward", systemImage: "arrow.up.forward.app")
@@ -246,7 +259,7 @@ private struct RunWorkspace: View {
 
     private var browserHeading: String {
         let instruction = job.progress.browserInstruction.lowercased()
-        if step == .sign { return "Enter your PIN in the browser to sign." }
+        if step == .sign { return "Verify your email code and sign in eForms." }
         if instruction.contains("code") && !instruction.contains("sign in") && !instruction.contains("log in") {
             return "Enter the emailed code in your browser."
         }
@@ -259,15 +272,7 @@ private struct RunWorkspace: View {
                 || ["Chromium", "Google Chrome", "Google Chrome for Testing"].contains($0.localizedName ?? "")
         }
     }
-    private var phaseTitle: String {
-        switch job.phase {
-        case "check": return "Checking the filing plan"
-        case "stamp": return "Preparing and checking documents"
-        case "browser": return step == .signIn ? "Documents prepared. Let's get you signed in." : "Working in eForms"
-        case "result": return "Saving results and logging out"
-        default: return "Preparing the session"
-        }
-    }
+    private var phaseTitle: String { job.progress.runSubtitle(phase: job.phase) }
 
     private var outcome: some View {
         VStack(alignment: .leading, spacing: 18) {

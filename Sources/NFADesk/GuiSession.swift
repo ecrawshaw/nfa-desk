@@ -76,6 +76,8 @@ struct FilingState: Equatable {
         var number: String?
         /// A done event can finish practice without an application number.
         var completed = false
+        var step: RunStep = .signIn
+        var isComplete: Bool { completed || number != nil }
         var hasFailure: Bool { failed || notes.contains { !$0.warning } || reads.contains { !$0.ok } }
         var failed: Bool { pages.contains { $0.state == .failed } }
     }
@@ -98,16 +100,55 @@ struct FilingState: Equatable {
         }
     }
 
-    /// Use explicit portal page names; an unfamiliar form page stays at Fill & verify.
-    /// A banner alone does not imply signing: the browser also asks for sign-in.
+    /// Progress belongs to the item, not the last batch-cleanup section.
     func runStep(phase: String) -> RunStep {
         guard phase == "browser" || phase == "result" else { return .prepare }
-        let page = groups.last?.pages.last?.name.lowercased() ?? ""
-        if ["sign in", "sign-in", "log in", "login", "authentication"].contains(where: page.contains) { return .signIn }
-        if page == "sign" || ["certif", "certify", "sign &", "sign and", "signing", "submit"].contains(where: page.contains) { return .sign }
-        if ["upload", "attachment", "electronic document", "supporting document"].contains(where: page.contains) { return .upload }
-        if !page.isEmpty { return .fillAndVerify }
-        return .signIn
+        return groups.last?.step ?? .signIn
+    }
+
+    var currentGroupComplete: Bool { groups.last?.isComplete == true }
+
+    func stepComplete(_ step: RunStep, phase: String) -> Bool {
+        currentGroupComplete || step.rawValue < runStep(phase: phase).rawValue
+    }
+
+    func runSubtitle(phase: String) -> String {
+        if let group = groups.last, group.isComplete {
+            if let number = group.number, !number.isEmpty { return "Submitted · \(number)" }
+            return "Complete"
+        }
+        switch phase {
+        case "check": return "Checking the filing plan"
+        case "stamp": return "Preparing and checking documents"
+        case "browser", "result":
+            let page = groups.last?.pages.last?.name ?? ""
+            switch runStep(phase: phase) {
+            case .prepare: return "Preparing the session"
+            case .signIn: return "Documents prepared. Let's get you signed in."
+            case .fillAndVerify: return "Filling: \(page)"
+            case .upload:
+                return page == "Read-back check" ? "Checking every field before signing" : "Uploading: \(page)"
+            case .sign: return "Signing"
+            }
+        default: return "Preparing the session"
+        }
+    }
+
+    private static func step(for page: String) -> RunStep {
+        switch page.lowercased() {
+        case "sign in", "sign-in", "log in", "login", "authentication": return .signIn
+        case "applicant type", "intended use", "application", "applicant", "responsible person", "cleo",
+             "firearm: manufacturer", "firearm: details": return .fillAndVerify
+        case let name where name.hasPrefix("responsible person "): return .fillAndVerify
+        case "firearm: supporting documents", "trust document", "attachments", "read-back check": return .upload
+        case "certify": return .sign
+        default:
+            // Retain compatibility with older helper page names.
+            let name = page.lowercased()
+            if name == "sign" || ["sign &", "sign and", "signing", "submit"].contains(where: name.contains) { return .sign }
+            if ["upload", "attachment", "electronic document", "supporting document"].contains(where: name.contains) { return .upload }
+            return .fillAndVerify
+        }
     }
 
     var lastFinishedGroup: Group? { groups.last { $0.completed || $0.number != nil } }
@@ -137,12 +178,21 @@ struct FilingState: Equatable {
         switch e.kind {
         case "row":
             closePage(.ok)
-            groups.append(Group(id: id(), serial: e.serial ?? "", caliber: e.caliber ?? ""))
+            // Later items in a batch reuse the signed-in browser: they start at filling, not sign-in.
+            let signedIn = groups.contains { $0.step.rawValue > RunStep.signIn.rawValue }
+            var group = Group(id: id(), serial: e.serial ?? "", caliber: e.caliber ?? "")
+            if signedIn { group.step = .fillAndVerify }
+            groups.append(group)
             yourTurn = false
         case "section":
             closePage(.ok)
             let g = current()
-            groups[g].pages.append(Page(id: id(), name: e.name ?? e.text ?? "", state: .running))
+            let name = e.name ?? e.text ?? ""
+            if !groups[g].isComplete {
+                let nextStep = Self.step(for: name)
+                if nextStep.rawValue > groups[g].step.rawValue { groups[g].step = nextStep }
+            }
+            groups[g].pages.append(Page(id: id(), name: name, state: .running))
             yourTurn = false
         case "expect":
             let g = current()
@@ -150,11 +200,15 @@ struct FilingState: Equatable {
         case "banner":
             closePage(.ok)
             browserInstruction = e.text ?? ""
-            yourTurn = true
+            if browserInstruction.lowercased().contains("signed & submitted") {
+                groups[current()].step = .sign
+            }
+            yourTurn = !currentGroupComplete
         case "done":
             closePage(.ok)
             groups[current()].number = e.number
             groups[current()].completed = true
+            groups[current()].step = .sign
             yourTurn = false
         case "error":
             closePage(.failed)

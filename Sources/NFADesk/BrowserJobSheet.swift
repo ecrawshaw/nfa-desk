@@ -168,12 +168,12 @@ struct JobQuestionView: View {
         Group {
             if let question = job.question, let id = question.id {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("ONE DETAIL TO CONFIRM").font(.caption2.weight(.semibold)).tracking(1.3)
+                    Text(question.isBrowserFinish ? "All done in eForms" : "ONE DETAIL TO CONFIRM").font(.caption2.weight(.semibold)).tracking(1.3)
                         .foregroundStyle(.secondary)
                     Text(question.text ?? "").fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     switch question.kind {
-                    case "continue": Button("Continue") { job.answer(id, "") }
+                    case "continue": Button(question.isBrowserFinish ? "Log out and close the browser" : "Continue") { job.answer(id, "") }
                     case "yesno":
                         HStack {
                             Button("Yes") { job.answer(id, "y") }
