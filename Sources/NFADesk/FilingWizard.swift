@@ -7,83 +7,50 @@ struct FilingWizard: View {
     /// Re-file (Advanced): the preselected rows are filed or disapproved; filing makes a NEW application.
     var force = false
     @State private var refileAck = false
-    @State private var step = 0
-    @State private var selected: Set<String> = []
-    @State private var pickItems: [FilePlan.Item] = []
+    @State private var serials: [String] = []
+    @State private var loadedPlanID: UUID?
     @State private var plan: FilePlan?
     @State private var working = true
     @State private var error: String?
     @State private var armed = false
     @State private var ssn = false
 
-    private var queued: [InventoryItem] {
-        force ? model.snapshot.items.filter { preselected.contains($0.serial) }
-              : model.snapshot.items.filter { $0.status.isEmpty || $0.status == "queued" }
-    }
-    private var serials: [String] { pickItems.filter { selected.contains($0.serial) }.map(\.serial) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Filing plan").font(.title2.bold())
-            Text(step == 0 ? "Choose the Form 1 applications for this run." : "Ready to file Form 1s. A final look before the browser opens.")
+            let count = plan?.items.count ?? serials.count
+            Text("\(force ? "Re-file" : "File") \(count) Form \(count == 1 ? "1" : "1s")").font(.title2.bold())
+            Text("Ready to file Form 1s. A final look before the browser opens.")
                 .foregroundStyle(.secondary)
             Divider()
-            if step == 0 { pick } else { review }
+            if working {
+                ProgressView("Loading filing plan…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                review
+            }
             if model.running { Text("Finish the classic helper session first.").foregroundStyle(.red) }
-            else if let error { Text(error).foregroundStyle(.red) }
+            if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Button("Cancel") { dismiss() }.disabled(working)
                 Spacer()
-                if step == 0 {
-                    Button(working ? "Checking…" : "Review") { Task { await loadReview() } }
-                        .buttonStyle(.borderedProminent).disabled(selected.isEmpty || working)
-                } else {
-                    Button("Back") { step = 0; armed = false }
-                    Button("Start filing run") { start() }
-                        .buttonStyle(.borderedProminent).disabled(!canStart)
-                }
+                Button("Confirm and open the browser") { start() }
+                    .buttonStyle(.borderedProminent).disabled(!canStart)
             }
         }
         .padding(24).frame(width: 830, height: 700)
         .interactiveDismissDisabled(working)
         .task {
-            // Read newly added serials from the engine even if snapshot refresh is still in flight.
-            let requested = preselected.isEmpty ? queued.map(\.serial) : preselected
-            pickItems = queued.map { FilePlan.Item(serial: $0.serial, caliber: $0.caliber,
-                                                  overall_length: $0.length, model: "…", type: $0.kind) }
-            selected = Set(requested)
-            do {
-                let value = try await model.engine("file_plan", ["serials": requested, "force": force], as: FilePlan.self)
-                pickItems = value.items
-                selected = Set(value.items.map(\.serial))
-            } catch { self.error = error.localizedDescription }
-            working = false
+            // Preselected serials may be newer than the snapshot (for example, newly added items).
+            serials = preselected.isEmpty
+                ? model.snapshot.items.filter { $0.status.isEmpty || $0.status == "queued" }.map(\.serial)
+                : preselected
+            await loadReview()
         }
-        .task(id: step) {
-            guard step == 1, plan != nil else { return }
-            armed = false
-            try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled, step == 1 { armed = true }
-        }
-    }
-
-    private var pick: some View {
-        VStack(alignment: .leading) {
-            Text("Choose queued items").font(.headline)
-            List(pickItems) { item in
-                Toggle(isOn: Binding(get: { selected.contains(item.serial) }, set: { on in
-                    if on { selected.insert(item.serial) } else { selected.remove(item.serial) }
-                })) {
-                    HStack {
-                        Text(item.serial).font(.system(.body, design: .monospaced)).frame(width: 150, alignment: .leading)
-                        Text(item.caliber).frame(width: 90, alignment: .leading)
-                        Text("\(item.overall_length) in").frame(width: 90, alignment: .leading)
-                        Text(item.model)
-                    }
-                }.toggleStyle(.checkbox)
-            }
-            .disabled(working)
-            if pickItems.isEmpty && !working { Text("Nothing queued. Add items first.").foregroundStyle(.secondary) }
+        .task(id: loadedPlanID) {
+            guard let id = loadedPlanID, !working, plan != nil else { return }
+            do { try await Task.sleep(for: .seconds(1)) }
+            catch { return }
+            guard !Task.isCancelled, loadedPlanID == id, !working else { return }
+            armed = true
         }
     }
 
@@ -91,6 +58,7 @@ struct FilingWizard: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let plan {
+                    if plan.items.isEmpty { Text("Nothing to file").foregroundStyle(.secondary) }
                     ForEach(plan.problems, id: \.self) { Text($0).foregroundStyle(.red) }
                     Label("Enter your login, emailed code, SSN (if selected below) and signing PIN directly in eForms.",
                           systemImage: "lock.shield")
@@ -103,6 +71,14 @@ struct FilingWizard: View {
                         TableColumn("Model", value: \.model)
                         TableColumn("Caliber", value: \.caliber)
                         TableColumn("OAL") { Text("\($0.overall_length) in") }
+                        TableColumn("") { item in
+                            Button { remove(item.serial) } label: {
+                                Image(systemName: "xmark").font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Remove from this filing")
+                            .accessibilityLabel("Remove \(item.serial) from this filing")
+                        }.width(32)
                     }
                     .frame(height: min(220, CGFloat(plan.items.count * 30 + 36)))
                     Text("FILING DETAILS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -140,21 +116,41 @@ struct FilingWizard: View {
         }
     }
 
-    private func loadReview() async {
+    private func invalidateReview() {
+        armed = false
+        loadedPlanID = nil
+        plan = nil
         working = true
         error = nil
+    }
+
+    private func remove(_ serial: String) {
+        serials = (plan?.items.map(\.serial) ?? serials).filter { $0 != serial }
+        // Disarm synchronously, before scheduling the engine call.
+        invalidateReview()
+        Task { await loadReview() }
+    }
+
+    private func loadReview() async {
+        invalidateReview()
         do {
-            plan = try await model.engine("file_plan", ["serials": serials, "force": force], as: FilePlan.self)
-            armed = false
-            step = 1
-        } catch { self.error = error.localizedDescription }
-        working = false
+            let value = try await model.engine("file_plan", ["serials": serials, "force": force], as: FilePlan.self)
+            guard !Task.isCancelled else { return }
+            plan = value
+            serials = value.items.map(\.serial)
+            working = false
+            // A fresh identity also restarts the delay if a reload returns an identical plan.
+            loadedPlanID = UUID()
+        } catch {
+            self.error = error.localizedDescription
+            working = false
+        }
     }
 
     private var canStart: Bool {
-        armed && !working && !model.running && model.workspace != nil && model.activeRun == nil
-            && plan?.problems.isEmpty == true && plan?.items.isEmpty == false
-            && (!force || refileAck)
+        FilingConfirmation.canConfirm(plan: plan, armed: armed, loading: working,
+                                      running: model.running, hasWorkspace: model.workspace != nil,
+                                      hasActiveRun: model.activeRun != nil, force: force, acknowledged: refileAck)
     }
 
     private func start() {
@@ -165,5 +161,15 @@ struct FilingWizard: View {
         } else {
             error = "Finish the classic helper session first."
         }
+    }
+}
+
+/// The same safety gate is checked by both the button and its action.
+enum FilingConfirmation {
+    static func canConfirm(plan: FilePlan?, armed: Bool, loading: Bool, running: Bool,
+                           hasWorkspace: Bool, hasActiveRun: Bool, force: Bool, acknowledged: Bool) -> Bool {
+        armed && !loading && !running && hasWorkspace && !hasActiveRun
+            && plan?.problems.isEmpty == true && plan?.items.isEmpty == false
+            && (!force || acknowledged)
     }
 }
