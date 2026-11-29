@@ -26,8 +26,8 @@ The app never asks for them and never fills in SSNs.
 ## Setup
 
 1. Get [eforms-form1](https://github.com/SK360/eforms-form1) (a Git checkout or a downloaded ZIP). It needs the
-   preset and per-item model support from [SK360/eforms-form1#14](https://github.com/SK360/eforms-form1/pull/14)
-   (branch `presets` of [ecrawshaw/eforms-form1](https://github.com/ecrawshaw/eforms-form1)) until that's merged.
+   preset and per-item model support on the `presets` branch of
+   [ecrawshaw/eforms-form1](https://github.com/ecrawshaw/eforms-form1/tree/presets).
 2. Build and open NFA Desk (below). It finds the helper folder next to it, or you can choose it; the choice is
    remembered. If the app was installed under its old name, "eForms Form 1", the saved folder carries over.
 3. Click **Install Dependencies** the first time: the helper's installer runs in the app.
