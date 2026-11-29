@@ -1,0 +1,137 @@
+import XCTest
+@testable import NFADesk
+
+final class RunProgressTests: XCTestCase {
+    private func event(_ json: String) throws -> BridgeEvent {
+        try JSONDecoder().decode(BridgeEvent.self, from: Data(json.utf8))
+    }
+
+    func testStepperUsesExplicitPagesAndDoesNotInferSigningFromABanner() throws {
+        var state = FilingState()
+        XCTAssertEqual(state.runStep(phase: "check"), .prepare)
+        XCTAssertEqual(state.runStep(phase: "stamp"), .prepare)
+        XCTAssertEqual(state.runStep(phase: "browser"), .signIn)
+        state.apply(try event(#"{"t":"event","kind":"banner","text":"Sign in to eForms"}"#))
+        XCTAssertEqual(state.runStep(phase: "browser"), .signIn)
+        XCTAssertEqual(state.browserInstruction, "Sign in to eForms")
+        for (page, expected) in [("Sign in", FilingState.RunStep.signIn), ("Applicant", .fillAndVerify),
+                                 ("An unfamiliar form page", .fillAndVerify), ("Electronic Documents", .upload),
+                                 ("Upload attachments", .upload), ("Certify", .sign), ("Sign & Submit", .sign)] {
+            let json = try JSONSerialization.data(withJSONObject: ["t": "event", "kind": "section", "name": page])
+            state.apply(try JSONDecoder().decode(BridgeEvent.self, from: json))
+            XCTAssertEqual(state.runStep(phase: "browser"), expected, page)
+        }
+        XCTAssertTrue(state.browserInstruction.isEmpty)
+    }
+
+    func testPracticeDoneWithoutANumberAndPreviousFinishedItemAreSeparateFromCurrent() throws {
+        var state = FilingState()
+        state.apply(try event(#"{"t":"event","kind":"row","serial":"A101"}"#))
+        state.apply(try event(#"{"t":"event","kind":"expect","label":"Model","want":"EX1","got":"EX1","ok":true}"#))
+        state.apply(try event(#"{"t":"event","kind":"done"}"#))
+        XCTAssertTrue(state.groups[0].completed)
+        XCTAssertNil(state.groups[0].number)
+        state.apply(try event(#"{"t":"event","kind":"row","serial":"A102"}"#))
+        XCTAssertEqual(state.lastFinishedGroup?.serial, "A101")
+        XCTAssertEqual(state.lastFinishedGroup?.reads.first?.label, "Model")
+        XCTAssertFalse(state.groups[1].completed)
+    }
+
+    func testFailureWithNoPageAndReadMismatchAreNotVerified() throws {
+        var state = FilingState()
+        state.apply(try event(#"{"t":"event","kind":"row","serial":"A101"}"#))
+        state.apply(try event(#"{"t":"event","kind":"error","text":"Could not prepare item"}"#))
+        XCTAssertTrue(state.groups[0].hasFailure)
+        XCTAssertNil(state.lastFinishedGroup)
+        state.apply(try event(#"{"t":"event","kind":"row","serial":"A102"}"#))
+        state.apply(try event(#"{"t":"event","kind":"expect","label":"Caliber","want":"30","got":"9","ok":false}"#))
+        XCTAssertTrue(state.groups[1].hasFailure)
+    }
+
+    func testReadOnlySuccessClosesSectionButInterruptionKeepsItStopped() throws {
+        var state = FilingState()
+        state.apply(try event(#"{"t":"event","kind":"section","name":"Searching APPROVED Form 1s"}"#))
+        var interrupted = state
+        state.finish(successfully: true)
+        interrupted.finish(successfully: false)
+        XCTAssertEqual(state.groups[0].pages[0].state, .ok)
+        XCTAssertEqual(interrupted.groups[0].pages[0].state, .stopped)
+        XCTAssertNil(state.groups[0].number)
+        XCTAssertFalse(state.yourTurn)
+    }
+
+    @MainActor
+    func testJobRecordsReceiptTimesAndAllEventFieldsForRunMode() async throws {
+        let job = FilingJob()
+        let first = Date(timeIntervalSince1970: 10)
+        let second = first.addingTimeInterval(2)
+        try job.receive(#"{"t":"phase","name":"browser"}"#, at: first)
+        try job.receive(#"{"t":"event","kind":"row","serial":"A101","caliber":"30"}"#, at: second)
+        try job.receive(#"{"t":"event","kind":"expect","label":"Model","want":"EX1","got":"EX1","ok":true}"#, at: second)
+        XCTAssertEqual(job.phase, "browser")
+        XCTAssertEqual(job.activity.map(\.date), [first, second, second])
+        XCTAssertEqual(job.activity.map(\.id), [0, 1, 2])
+        XCTAssertEqual(job.events.count, 2)
+        XCTAssertEqual(job.progress.groups[0].caliber, "30")
+        XCTAssertEqual(job.progress.groups[0].reads[0].want, "EX1")
+        XCTAssertNil(job.submittedNumber(for: "A101"))
+    }
+
+    @MainActor
+    func testSubmittedNumberPrefersDoneAndFallsBackOnlyToFiledResults() async throws {
+        let job = FilingJob()
+        try job.receive(#"{"t":"event","kind":"row","serial":"A101"}"#)
+        try job.receive(#"{"t":"event","kind":"done","number":"NEW-123"}"#)
+        try job.receive(#"{"t":"result","items":[{"serial":"A101","status":"filed","application_number":"OLD-123"},{"serial":"A102","status":"filed","application_number":"456"},{"serial":"A103","status":"pending","application_number":"789"}]}"#)
+        XCTAssertEqual(job.submittedNumber(for: "A101"), "NEW-123")
+        XCTAssertEqual(job.submittedNumber(for: "A102"), "456")
+        XCTAssertNil(job.submittedNumber(for: "A103"))
+        XCTAssertNil(job.submittedNumber(for: "missing"))
+    }
+
+    @MainActor
+    func testMalformedReplayDoesNotMutateProgressAndQuestionsKeepTheirKinds() async throws {
+        let job = FilingJob()
+        XCTAssertThrowsError(try job.receive("not JSON"))
+        XCTAssertTrue(job.activity.isEmpty)
+        for kind in ["continue", "yesno", "text"] {
+            let json = try JSONSerialization.data(withJSONObject: ["t": "question", "kind": kind, "id": 7, "text": "Confirm this detail"])
+            try job.receive(String(decoding: json, as: UTF8.self))
+            XCTAssertEqual(job.question?.kind, kind)
+            XCTAssertEqual(job.question?.id, 7)
+        }
+        XCTAssertTrue(job.events.isEmpty)
+        job.interrupt() // An idle job must not be marked as stopped.
+        XCTAssertFalse(job.stopRequested)
+    }
+
+    @MainActor
+    func testApprovalsReportIsACompleteOutcomeWithoutAFilingResult() async throws {
+        let job = FilingJob()
+        try job.receive(#"{"t":"event","kind":"section","name":"Searching APPROVED Form 1s"}"#)
+        try job.receive(#"{"t":"approvals","total":0,"suppressors":0,"other_nfa":"","unreadable":0,"matched":[],"differs":[],"unknown":[],"disapproved":[],"marked_disapproved":[],"correction":[],"unsure":[],"pending_submitted":[],"recorded_filed":[],"waiting":[],"updated":0,"added":0,"new_nfa":0,"misread":0,"sent_to_server":0,"alerts":[]}"#)
+        job.finished(0)
+        XCTAssertNotNil(job.approvals)
+        XCTAssertNil(job.result)
+        XCTAssertNil(job.error)
+        XCTAssertFalse(job.running)
+        XCTAssertEqual(job.progress.groups[0].pages[0].state, .ok)
+    }
+
+    @MainActor
+    func testUnexpectedExitPreservesSubmittedNumbersAndStopsUnfinishedSections() async throws {
+        let job = FilingJob()
+        try job.receive(#"{"t":"event","kind":"row","serial":"A101"}"#)
+        try job.receive(#"{"t":"event","kind":"done","number":"123"}"#)
+        try job.receive(#"{"t":"event","kind":"row","serial":"A102"}"#)
+        try job.receive(#"{"t":"event","kind":"section","name":"Firearm"}"#)
+        try job.receive(#"{"t":"question","id":1,"kind":"continue","text":"Continue?"}"#)
+        try job.receive(#"{"t":"result","items":[],"packets":[],"cleo_later":0}"#)
+        job.finished(130)
+        XCTAssertEqual(job.submittedNumber(for: "A101"), "123")
+        XCTAssertNotNil(job.error)
+        XCTAssertNil(job.question)
+        XCTAssertEqual(job.progress.groups.last?.pages.last?.state, .stopped)
+    }
+
+}

@@ -1,0 +1,188 @@
+"""Tests for the Mac app's engine calls (macos/Resources/engine.py) on invented records in a temp copy of the helper.
+
+Run: .venv/bin/python -m pytest -q macos/Tests/test_engine_api.py
+"""
+import csv
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+from helper_path import HELPER as REPO  # noqa: E402
+ENGINE = HERE.parent / "Resources" / "engine.py"
+COLS = ["caliber", "serial_number", "overall_length", "status", "application_number", "filed_date", "approved_date",
+        "eform_id", "control_number", "conditions", "built", "design"]
+ROWS = [
+    {"caliber": "22", "serial_number": "T101", "overall_length": "6.5", "status": "approved", "approved_date": "03/02/2026",
+     "filed_date": "01/05/2026"},
+    {"caliber": "30", "serial_number": "T102", "overall_length": "7.5", "status": "filed", "filed_date": "10/10/2026"},
+    {"caliber": "30", "serial_number": "T103", "overall_length": "7.5", "status": ""},
+]
+
+
+@pytest.fixture
+def root(tmp_path):
+    for name in ("src", "config", "presets"):
+        shutil.copytree(REPO / name, tmp_path / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("data", "out", "forms"):
+        (tmp_path / name).mkdir()
+    shutil.copy(REPO / "examples" / "trust.example.yaml", tmp_path / "data" / "trust.yaml")
+    with (tmp_path / "data" / "trust.yaml").open("a", encoding="utf-8") as f:
+        f.write("\nupdate_check: false\n")
+    with (tmp_path / "data" / "suppressors.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=COLS)
+        w.writeheader()
+        for r in ROWS:
+            w.writerow({c: r.get(c, "") for c in COLS})
+    return tmp_path
+
+
+def call(root, method, params=None):
+    proc = subprocess.run([sys.executable, str(ENGINE), str(root), method], input=json.dumps(params or {}),
+                          capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def rows(root):
+    with (root / "data" / "suppressors.csv").open(newline="", encoding="utf-8-sig") as f:
+        return list(csv.DictReader(f))
+
+
+def test_add_defaults_follow_the_last_suppressor(root):
+    assert call(root, "add_defaults")["result"] == {"serial": "T104", "caliber": "30", "length": "7.5"}
+
+
+def test_add_preview_and_add_a_run(root):
+    preview = call(root, "add_preview", {"count": 3, "serial": "T104", "caliber": "30", "length": "7.5"})["result"]
+    assert preview == {"serials": ["T104", "T105", "T106"], "problems": []}
+    assert call(root, "add", {"count": 3, "serial": "T104", "caliber": "30", "length": "7.5"})["result"]["added"] == \
+        ["T104", "T105", "T106"]
+    assert [r["serial_number"] for r in rows(root)][-3:] == ["T104", "T105", "T106"]
+    assert all(r["status"] == "" for r in rows(root)[-3:])
+
+
+def test_add_refuses_clashes_and_bad_input_and_saves_nothing(root):
+    before = rows(root)
+    p = call(root, "add_preview", {"count": 2, "serial": "T102", "caliber": "", "length": "abc"})["result"]
+    assert any("Already in your list: T102, T103" in x for x in p["problems"])
+    assert "Enter a caliber" in p["problems"]
+    assert any(x.startswith("Overall length") for x in p["problems"])
+    answer = call(root, "add", {"count": 2, "serial": "T102", "caliber": "", "length": "abc"})
+    assert answer["ok"] is False and "Already in your list" in answer["error"]
+    assert rows(root) == before
+
+
+def test_several_need_a_number_to_count_up_from(root):
+    p = call(root, "add_preview", {"count": 2, "serial": "ABC", "caliber": "30", "length": "7"})["result"]
+    assert "To add several, the serial needs a number to count up from" in p["problems"]
+
+
+def test_edit_and_remove_only_queued(root):
+    assert call(root, "edit", {"serial": "T103", "changes": {"caliber": "9mm", "overall_length": "8"}})["ok"]
+    r = [x for x in rows(root) if x["serial_number"] == "T103"][0]
+    assert (r["caliber"], r["overall_length"]) == ("9mm", "8")
+    locked = call(root, "edit", {"serial": "T101", "changes": {"caliber": "45"}})
+    assert locked["ok"] is False and "only queued" in locked["error"]
+    clash = call(root, "edit", {"serial": "T103", "changes": {"serial_number": "t101"}})
+    assert clash["ok"] is False and "already in the list" in clash["error"]
+    assert call(root, "remove", {"serial": "T103"})["ok"]
+    assert "T103" not in [x["serial_number"] for x in rows(root)]
+    assert call(root, "remove", {"serial": "T102"})["ok"] is False
+
+
+def test_builds_only_for_approved(root):
+    assert call(root, "set_built", {"serial": "T101", "design": "Rimfire can"})["ok"]
+    r = [x for x in rows(root) if x["serial_number"] == "T101"][0]
+    assert (r["built"], r["design"]) == ("yes", "Rimfire can")
+    assert call(root, "set_built", {"serial": "T102", "design": "x"})["ok"] is False
+    assert call(root, "clear_built", {"serial": "T101"})["ok"]
+    assert [x for x in rows(root) if x["serial_number"] == "T101"][0]["built"] == ""
+
+
+def test_check_setup_and_overview_shapes(root):
+    checks = call(root, "check_setup")["result"]
+    assert checks and {"level", "label", "detail"} <= set(checks[0])
+    assert all(c["level"] in ("ok", "warn", "fail") for c in checks)
+    o = call(root, "overview")["result"]
+    assert o["configured"] is True and o["server"] is False and o["problems"]
+
+
+def test_unknown_method_is_an_error_answer(root):
+    assert call(root, "file_everything") == {"ok": False, "error": "unknown method file_everything"}
+
+
+def test_presets_preview_and_add_queue_rows_with_the_preset_model(root):
+    got = call(root, "presets")["result"]
+    ex1 = next(p for p in got["presets"] if p["id"] == "ex1")
+    assert {v["id"] for v in ex1["variants"]} >= {"9mm-3416", "556-ftn"}
+    params = {"preset": "ex1", "serial": "T200", "model_mode": "keep",
+              "picks": [{"variant": "556-ftn", "count": 2}, {"variant": "9mm-3416", "count": 1, "caliber": "30"}]}
+    prev = call(root, "preset_preview", params)["result"]
+    assert prev["problems"] == []
+    assert [(r["serial_number"], r["caliber"], r["model"]) for r in prev["rows"]] == [
+        ("T200", "5.56", "EX1 556 FTN"), ("T201", "5.56", "EX1 556 FTN"), ("T202", "30", "EX1 9MM")]
+    assert call(root, "preset_add", params)["result"]["added"] == ["T200", "T201", "T202"]
+    with (root / "data" / "suppressors.csv").open(encoding="utf-8") as f:
+        saved = {r["serial_number"]: r for r in csv.DictReader(f)}
+    assert saved["T202"]["model"] == "EX1 9MM" and saved["T200"]["overall_length"] == "6.38"
+    again = call(root, "preset_add", params)
+    assert not again["ok"] and "Already in your list" in again["error"]
+
+
+def test_file_plan_lists_items_and_refuses_filed_rows(root):
+    plan = call(root, "file_plan", {"serials": ["T103"]})["result"]
+    assert [i["serial"] for i in plan["items"]] == ["T103"]
+    assert plan["items"][0]["model"]
+    plan = call(root, "file_plan", {"serials": ["T102"]})["result"]
+    assert any("T102 is filed" in p for p in plan["problems"])
+
+
+def test_resolve_needs_a_pending_row(root):
+    got = call(root, "resolve", {"serial": "T103", "filed": True, "number": "123"})
+    assert not got["ok"] and "isn't pending" in got["error"]
+
+
+def test_documents_catalog_is_read_only_and_stays_inside_out(tmp_path):
+    import importlib.util
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location("library_engine", ENGINE)
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    out = tmp_path / "out"
+    contents = {
+        "approved/T101.pdf": b"approval",
+        "5320.23_T101.pdf": b"responsible person copy",
+        "cleo/CLEO packet 2026-11-29.pdf": b"packet",
+        "inventory.xlsx": b"export",
+        "cleo/form1_T101.pdf": b"form 1 copy",
+        "ignored.bin": b"ignore",
+    }
+    for name, data in contents.items():
+        path = out / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    outside = tmp_path / "outside.pdf"
+    outside.write_bytes(b"outside")
+    (out / "linked.pdf").symlink_to(outside)
+    engine.atf = SimpleNamespace(OUT=out)
+    result = engine.documents({})
+    files = {file["relative"]: file for file in result["files"]}
+    assert result["folder"] == str(out.resolve())
+    assert {name: file["group"] for name, file in files.items()} == {
+        "approved/T101.pdf": "Approved PDFs",
+        "5320.23_T101.pdf": "5320.23 copies",
+        "cleo/CLEO packet 2026-11-29.pdf": "CLEO packets",
+        "inventory.xlsx": "Exports",
+        "cleo/form1_T101.pdf": "Other documents",
+    }
+    assert all(Path(file["path"]).is_relative_to(out) for file in files.values())
+    assert all((out / name).read_bytes() == data for name, data in contents.items())
+    engine.atf = SimpleNamespace(OUT=tmp_path / "missing")
+    assert engine.documents({})["files"] == []
+    assert not (tmp_path / "missing").exists()

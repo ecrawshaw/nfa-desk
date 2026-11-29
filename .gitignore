@@ -1,0 +1,9 @@
+.build/
+.cache/
+.config/
+.security/
+.swiftpm/
+dist/
+__pycache__/
+.pytest_cache/
+.DS_Store
