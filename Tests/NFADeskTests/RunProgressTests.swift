@@ -219,6 +219,27 @@ final class RunProgressTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishQuestionAndResultKeepRunActiveUntilProcessExits() async throws {
+        let job = FilingJob()
+        job.replay([#"{"t":"phase","name":"browser"}"#])
+        try job.receive(#"{"t":"event","kind":"row","serial":"A101"}"#)
+        try job.receive(#"{"t":"event","kind":"done","number":"123"}"#)
+        try job.receive(#"{"t":"question","id":1,"kind":"continue","text":"Press Enter to log out and close the browser..."}"#)
+        XCTAssertTrue(job.running)
+        XCTAssertTrue(job.question?.isBrowserFinish == true)
+
+        try job.receive(#"{"t":"result","items":[],"packets":[],"cleo_later":0}"#)
+        XCTAssertTrue(job.running)
+        XCTAssertNotNil(job.question)
+        XCTAssertEqual(job.submittedNumber(for: "A101"), "123")
+
+        job.finished(0)
+        XCTAssertFalse(job.running)
+        XCTAssertNil(job.question)
+        XCTAssertNil(job.error)
+    }
+
+    @MainActor
     func testUnexpectedExitPreservesSubmittedNumbersAndStopsUnfinishedSections() async throws {
         let job = FilingJob()
         try job.receive(#"{"t":"event","kind":"row","serial":"A101"}"#)

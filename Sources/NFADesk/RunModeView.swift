@@ -54,10 +54,16 @@ private struct RunWorkspace: View {
             HStack(alignment: .top, spacing: 0) {
                 sessionColumn.frame(width: 218)
                 Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        if job.running { liveItem } else { outcome }
-                    }.padding(30).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    if !job.running {
+                        outcomeHeader.padding(.horizontal, 30).padding(.top, 30).padding(.bottom, 18)
+                        Divider()
+                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            if job.running { liveItem } else { outcome }
+                        }.padding(30).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 activityColumn.frame(width: 270)
@@ -81,8 +87,14 @@ private struct RunWorkspace: View {
             Spacer()
             Text(badge).font(.caption.weight(.medium)).foregroundStyle(badgeColor)
                 .padding(.horizontal, 10).padding(.vertical, 5).background(badgeColor.opacity(0.09), in: Capsule())
-            Button { stopAlert = true } label: { Label(job.stopRequested ? "Stopping…" : "Stop run", systemImage: "stop") }
-                .disabled(!job.running || job.stopRequested)
+            if job.running {
+                Button { stopAlert = true } label: { Label(job.stopRequested ? "Stopping…" : "Stop run", systemImage: "stop") }
+                    .disabled(job.stopRequested)
+            } else {
+                Button("Done") { model.endRun() }
+                    .buttonStyle(.borderedProminent).tint(.blue)
+                    .keyboardShortcut(.defaultAction)
+            }
         }.padding(.horizontal, 22).padding(.vertical, 14).background(.bar)
     }
 
@@ -309,11 +321,17 @@ private struct RunWorkspace: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.3)))
     }
 
-    private var outcome: some View {
+    private var outcomeHeader: some View {
         VStack(alignment: .leading, spacing: 18) {
             eyebrow("SESSION ENDED")
-            Label(job.stopRequested ? "Run stopped" : needsAttention ? "Run needs attention" : "Run complete",
+            Label(job.stopRequested ? "Run stopped" : needsAttention ? "Run needs attention"
+                  : run.kind == .file ? "Submitted · \(completedSerials.count) of \(run.serials.count)" : "Run complete",
                   systemImage: needsAttention ? "exclamationmark.triangle" : "checkmark.circle").font(.title.bold())
+        }.fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+
+    private var outcome: some View {
+        VStack(alignment: .leading, spacing: 18) {
             if run.kind == .practice { Text("Nothing was submitted. Your item stays queued; any draft remains in your eForms dashboard.").foregroundStyle(.secondary) }
             if let error = job.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             if let result = job.result {
@@ -352,7 +370,6 @@ private struct RunWorkspace: View {
                 }
             }
             if needsAttention { diagnostics }
-            Button("Done") { model.endRun() }.buttonStyle(.borderedProminent)
         }.textSelection(.enabled)
     }
 
@@ -448,6 +465,11 @@ private struct RunWorkspace: View {
             Label("Safe to stop at any time. We'll log out and keep your progress.", systemImage: "checkmark.shield")
             Spacer(minLength: 0)
             Label("This log contains no passwords, email codes, SSNs or signing PINs.", systemImage: "lock")
+            if !job.running {
+                Button("Done") { model.endRun() }
+                    .buttonStyle(.bordered).controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+            }
         }.font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.vertical, 12)
     }
     private func eyebrow(_ text: String) -> some View {
