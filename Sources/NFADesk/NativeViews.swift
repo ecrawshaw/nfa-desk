@@ -169,7 +169,10 @@ struct SetupCheckSheet: View {
         }
         .padding(24).frame(width: 560, height: 520)
         .task {
-            do { checks = try await model.engine("check_setup", as: [SetupCheck].self) } catch { self.error = error.localizedDescription }
+            do {
+                checks = try await model.engine("check_setup", as: [SetupCheck].self)
+                model.setupChecks = checks ?? []
+            } catch { self.error = error.localizedDescription }
         }
     }
 }

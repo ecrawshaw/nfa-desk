@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool { canClose() }
     private func canClose() -> Bool {
         guard let model else { return true }
+        guard model.persistSetupDraft() else { return false }
         if let run = model.activeRun, run.job.running {
             let alert = NSAlert()
             alert.messageText = "A browser run is still active"
@@ -70,6 +71,8 @@ struct NFADeskApp: App {
                 }.disabled(model.activeRun != nil || model.installingInMain)
             }
             CommandMenu("Workflows") {
+                Button("Set Up NFA Desk…") { model.openSetup() }.disabled(model.running || model.activeRun != nil)
+                Divider()
                 Button("Add Items…") { model.showAdd = true }.keyboardShortcut("n").disabled(model.running || model.activeRun != nil || !model.ready)
                 Button("Check Setup…") { model.showSetup = true }.disabled(model.running || model.activeRun != nil || !model.ready)
                 Button("File Queued Items…") { model.openFiling() }.disabled(model.running || model.activeRun != nil || !model.ready)

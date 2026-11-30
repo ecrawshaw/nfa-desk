@@ -423,6 +423,57 @@ def settings_errors(t, new_template=None):
     return errors
 
 
+def settings_validate(p):
+    """Read-only draft validation: the save checks plus check_setup's file checks. No settings or files are written."""
+    t = p.get("settings") or {}
+    new_tpl = ui._clean_path(str(p.get("new_template") or "")) or None
+    errors = settings_errors(t, new_tpl)
+    docs = []
+
+    def document(key, label, value, kind, suffixes):
+        value = ui._clean_path(str(value or ""))
+        error = ui._file(suffixes=suffixes)(value)
+        check = atf._check_file(label, value, kind) if value else None
+        level = "missing" if not value else "fail" if error is not True else check[0]
+        detail = "Choose a file" if not value else str(error) if error is not True else check[2]
+        if level == "ok" and key.startswith("template."):
+            # An absolute template path lets the helper test-stamp the selected PDF in its own temporary
+            # directory, without copying into forms/ or changing global helper paths/settings.
+            try:
+                problems = atf.template_problems({"template": str(Path(value).resolve())})
+                if key == "template.0" and not problems:
+                    import pymupdf
+                    with pymupdf.open(value) as pdf:
+                        atf._find_value_box(pdf[0], "cleo")
+                level, detail = ("fail", "; ".join(problems)) if problems else ("ok", "stamps correctly (test serial and date)")
+            except (Exception, SystemExit) as exc:
+                level, detail = "fail", str(getattr(exc, "code", None) or exc)
+            if level == "fail":
+                errors.append(f"{label}: {detail}")
+        docs.append({"key": key, "level": level, "detail": detail})
+        if value and error is not True and not any(label.lower() in e.lower() for e in errors):
+            errors.append(f"{label}: {error}")
+
+    files = t.get("files") or {}
+    document("files.eft", "Fingerprint file", files.get("eft"), "eft", (".eft",))
+    document("files.photo", "Photo", files.get("photo"), "photo", (".jpg", ".jpeg", ".png"))
+    if atf.applicant_type(t) == "trust":
+        document("files.trust_document", "Trust document", files.get("trust_document"), "pdf", (".pdf",))
+        current_tpl = atf.FORMS / "5320.23.pdf"
+        document("template.0", "5320.23 template", new_tpl or (str(current_tpl) if current_tpl.is_file() else ""), "pdf", (".pdf",))
+        for i, person in enumerate((t.get("responsible_persons") or [])[1:], 1):
+            src = (p.get("copies") or {}).get(str(i + 1))
+            name = person.get("template")
+            template = src or (str(atf.FORMS / name) if name else "")
+            document(f"template.{i}", f"Responsible person {i + 1}'s 5320.23", template, "pdf", (".pdf",))
+            if not template:
+                errors.append(f"Responsible person {i + 1}'s 5320.23: pick their signed 5320.23 PDF")
+            for key, kind, suffixes in (("eft", "eft", (".eft",)), ("photo", "photo", (".jpg", ".jpeg", ".png"))):
+                document(f"responsible_persons.{i}.{key}", f"Responsible person {i + 1}: {key}",
+                         person.get(key), kind, suffixes)
+    return {"errors": errors, "documents": docs}
+
+
 def settings_save(p):
     """Save the Settings form: the same checks as the wizard first (nothing is saved if one fails). A new 5320.23
     template (yours: new_template; another responsible person's: copies {index: path}) is copied into forms/ only now.
@@ -699,7 +750,7 @@ def update_apply(_):
 
 METHODS = {f.__name__: f for f in (update_info, update_apply, cleo_copies, cleo_copy_set, cleo_copy_remove, add_defaults, add_preview, add, edit, remove, set_built, clear_built, check_setup,
                                    overview, documents, export, presets, preset_preview, preset_add, resolve, file_plan,
-                                   settings_get, settings_read_template, settings_save, nfa_preview, nfa_add,
+                                   settings_get, settings_read_template, settings_validate, settings_save, nfa_preview, nfa_add,
                                    refile_candidates, redate, preview, backup_now)}
 
 

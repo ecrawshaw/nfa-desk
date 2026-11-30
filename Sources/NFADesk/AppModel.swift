@@ -4,6 +4,74 @@ import SwiftTerm
 
 @MainActor
 final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelegate {
+    static let helperDownloadURL = URL(string: "https://github.com/SK360/eforms-form1")!
+    @Published var showSetupWizard = false
+    @Published var setupDraft = SetupDraft()
+    @Published var setupChecks: [SetupCheck] = []
+    @Published var setupDraftError: String?
+    let setupInstaller = SetupInstaller()
+    private let setupStore = SetupDraftStore()
+    private var setupDeferred = false
+    private var checkingSetup = false
+    private var setupCheckGeneration = UUID()
+
+    var setupBanner: String? {
+        SetupDraft.banner(draft: setupDraft.settings != nil || !setupDraft.done.isEmpty ? setupDraft : nil, configured: snapshot.configured, problems: setupChecks)
+    }
+    func restoreSetupDraft() {
+        do { setupDraft = try setupStore.read(workspace: workspace) ?? SetupDraft(); setupDraftError = nil }
+        catch { setupDraft = SetupDraft(); setupDraftError = "Could not read saved setup: \(error.localizedDescription)" }
+    }
+    @discardableResult func persistSetupDraft() -> Bool {
+        do { try setupStore.write(setupDraft, workspace: workspace); setupDraftError = nil; return true }
+        catch { setupDraftError = "Could not save setup progress: \(error.localizedDescription)"; return false }
+    }
+    func openSetup(at step: SetupStep? = nil) {
+        guard !running, activeRun == nil else { return }
+        if setupDraft.finished {
+            setupDraft = SetupDraft()
+            setupDraft.step = .whoFiles
+        }
+        if let step { setupDraft.step = step }
+        if workspace == nil { setupDraft.step = .helper }
+        else if !ready { setupDraft.step = .install }
+        setupDraft.finished = false
+        showSetupWizard = true
+        persistSetupDraft()
+    }
+    func deferSetup() {
+        guard persistSetupDraft() else { return }
+        setupDeferred = true; showSetupWizard = false
+    }
+    private func evaluateSetup() {
+        if !snapshot.configured && !setupDeferred { showSetupWizard = true }
+    }
+    @discardableResult func refreshSetupChecks(force: Bool = false) async -> Bool {
+        guard ready, !running, activeRun == nil, !checkingSetup || force else { return false }
+        checkingSetup = true
+        let previous = workspace, generation = UUID()
+        setupCheckGeneration = generation
+        defer { if setupCheckGeneration == generation { checkingSetup = false } }
+        do {
+            let checks = try await engine("check_setup", as: [SetupCheck].self)
+            guard workspace == previous, setupCheckGeneration == generation else { return false }
+            setupChecks = checks
+            return true
+        } catch {
+            if workspace == previous, setupCheckGeneration == generation { self.error = error.localizedDescription }
+            return false
+        }
+    }
+    func installForSetup() {
+        guard !running, activeRun == nil, let workspace else { return }
+        error = nil
+        running = true; installingInMain = true; workflow = .install; usingTerminal = false
+        Task {
+            let code = await setupInstaller.run(workspace: workspace)
+            sessionEnded(code)
+        }
+    }
+
     @Published var section: Section = .inventory
     @Published var workspace: URL? {
         didSet {
@@ -69,6 +137,7 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
     let terminal = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 900, height: 550))
     let gui = GuiSession()
     private var refreshTask: Task<Void, Never>?
+    private var refreshGeneration = UUID()
 
     override init() {
         super.init()
@@ -98,6 +167,10 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
         if let override = ProcessInfo.processInfo.environment["EFORMS_WORKSPACE"], Self.isWorkspace(URL(fileURLWithPath: override)) {
             workspace = URL(fileURLWithPath: override)
         }
+        restoreSetupDraft()
+        showSetupWizard = workspace == nil || !ready
+        if workspace == nil { setupDraft.step = .helper }
+        else if !ready { setupDraft.step = .install }
     }
 
     static func isWorkspace(_ url: URL) -> Bool {
@@ -135,7 +208,12 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
         }
         workspace = url
         UserDefaults.standard.set(url.path, forKey: "workspace")
+        refreshTask?.cancel(); loading = false
         snapshot = Snapshot()
+        setupDeferred = false; setupChecks = []
+        restoreSetupDraft()
+        showSetupWizard = !ready
+        if !ready { setupDraft.step = .install }
         selected = nil
         overview = nil
         refresh()
@@ -145,7 +223,8 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
     func refresh() {
         guard let workspace, ready, !loading, activeRun == nil else { return }
         loading = true
-        let previous = workspace
+        let previous = workspace, generation = UUID()
+        refreshGeneration = generation
         refreshTask = Task {
             do {
                 guard let script = Bundle.main.url(forResource: "snapshot", withExtension: "py") else {
@@ -170,16 +249,24 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
                     }
                     return try JSONDecoder().decode(Snapshot.self, from: bytes)
                 }.value
-                if self.workspace == previous {
+                if self.workspace == previous, refreshGeneration == generation {
                     snapshot = result
+                    evaluateSetup()
                     lastRefreshed = Date()
                     error = nil
                 }
             } catch {
-                self.error = error.localizedDescription
+                if self.workspace == previous, refreshGeneration == generation { self.error = error.localizedDescription }
             }
-            loading = false
+            if refreshGeneration == generation { loading = false }
         }
+    }
+
+    /// Wait for an older read, then fetch a snapshot that includes the newly added practice item.
+    func refreshInventory() async {
+        if loading { await refreshTask?.value }
+        refresh()
+        await refreshTask?.value
     }
 
     /// A native screen's call into the helper's engine (Resources/engine.py).
@@ -191,12 +278,17 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
 
     func loadOverview() {
         guard ready, !running, activeRun == nil else { return }
+        let previous = workspace
         Task {
-            overview = try? await engine("overview", as: EngineOverview.self)
+            let result = try? await engine("overview", as: EngineOverview.self)
+            guard workspace == previous else { return }
+            overview = result
             struct SettingsName: Decodable { let settings: JSONValue }
             if let value = try? await engine("settings_get", as: SettingsName.self) {
+                guard workspace == previous else { return }
                 trustName = value.settings.value(at: "trust.name")?.string ?? ""
             }
+            await refreshSetupChecks()
         }
     }
 
@@ -270,6 +362,7 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
 
     func interrupt() {
         guard running else { return }
+        if setupInstaller.running { setupInstaller.interrupt(); return }
         if usingTerminal { terminal.send(txt: "\u{03}") } else { gui.interrupt() }
     }
 

@@ -15,6 +15,8 @@ struct RootView: View {
         Group {
             if let run = model.activeRun {
                 RunModeView(run: run)
+            } else if model.showSetupWizard {
+                SetupWizardView(workspace: model.workspace).id(model.workspace?.path ?? "no-workspace")
             } else {
                 NavigationSplitView {
                     sidebar
@@ -33,7 +35,8 @@ struct RootView: View {
                                 Button { model.error = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
                             }.font(.callout).padding(12).background(.orange.opacity(0.08))
                         }
-                        if model.workspace == nil || !model.ready || model.installingInMain { WelcomeView() }
+                        SetupBanner()
+                        if model.installingInMain { WelcomeView() }
                         else {
                             switch model.section {
                             case .inventory: BoardView()
@@ -78,6 +81,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showNfaAdd) { NfaAddSheet().environmentObject(model) }
         .sheet(isPresented: $model.showPhone) { PhoneSheet().environmentObject(model) }
         .onAppear { model.loadOverview() }
+        .onChange(of: model.showSettings) { _, shown in
+            if !shown { Task { await model.refreshSetupChecks() } }
+        }
         .onChange(of: model.showClassicHelper) { _, show in
             if show { openWindow(id: "classic-helper"); model.showClassicHelper = false }
         }

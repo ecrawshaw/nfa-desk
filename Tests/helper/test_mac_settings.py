@@ -127,3 +127,51 @@ def test_cleo_copy_set_refuses_the_atf_copy_then_saves_and_removes(configured):
     assert engine.cleo_copies({})["people"][0]["set"]
     engine.cleo_copy_remove({"person": 1})
     assert not atf.cleo_template().exists()
+
+
+def test_draft_validation_uses_save_checks_and_never_writes(configured):
+    before = {p: p.read_bytes() for folder in (atf.DATA, atf.FORMS, atf.OUT) for p in folder.rglob('*') if p.is_file()}
+    t = engine.settings_get({})["settings"]
+    t["responsible_persons"][0]["dob"] = "not a date"
+    result = engine.settings_validate({"settings": t})
+    assert result["errors"] == engine.settings_errors(t)
+    assert any("date of birth" in e for e in result["errors"])
+    assert {d["key"] for d in result["documents"]} >= {"files.eft", "files.photo", "template.0", "files.trust_document"}
+    assert all(p.read_bytes() == content for p, content in before.items())
+    assert set(before) == {p for folder in (atf.DATA, atf.FORMS, atf.OUT) for p in folder.rglob('*') if p.is_file()}
+
+
+def test_draft_file_status_uses_setup_content_checks(configured, tmp_path):
+    t = engine.settings_get({})["settings"]
+    fake = tmp_path / "not-a-photo.jpg"
+    fake.write_bytes(b"this is not a photo")
+    t["files"]["photo"] = str(fake)
+    result = engine.settings_validate({"settings": t})
+    photo = next(d for d in result["documents"] if d["key"] == "files.photo")
+    assert photo["level"] == "warn" and "doesn't look like" in photo["detail"]
+    t["files"]["photo"] = ""
+    result = engine.settings_validate({"settings": t})
+    assert next(d for d in result["documents"] if d["key"] == "files.photo")["level"] == "missing"
+    assert any("Photo" in e for e in result["errors"])
+
+
+def test_draft_other_person_templates_are_checked_before_save(configured):
+    t = engine.settings_get({})["settings"]
+    t["responsible_persons"].append({})
+    result = engine.settings_validate({"settings": t})
+    assert any("Responsible person 2's 5320.23" in e for e in result["errors"])
+    assert next(d for d in result["documents"] if d["key"] == "template.1")["level"] == "missing"
+    result = engine.settings_validate({"settings": t, "copies": {"2": str(atf.FORMS / "5320.23.pdf")}})
+    assert not any("Responsible person 2's 5320.23" in e for e in result["errors"])
+
+
+def test_selected_template_is_test_stamped_before_it_can_replace_saved_template(configured, tmp_path):
+    t = engine.settings_get({})["settings"]
+    saved_template = (atf.FORMS / "5320.23.pdf").read_bytes()
+    invalid = tmp_path / "invalid.pdf"
+    invalid.write_bytes(b"%PDF invalid content")
+    result = engine.settings_validate({"settings": t, "new_template": str(invalid)})
+    template = next(d for d in result["documents"] if d["key"] == "template.0")
+    assert template["level"] == "fail" and template["detail"]
+    assert any("5320.23 template:" in e for e in result["errors"])
+    assert (atf.FORMS / "5320.23.pdf").read_bytes() == saved_template
