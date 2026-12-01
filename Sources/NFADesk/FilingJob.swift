@@ -265,6 +265,7 @@ final class FilingJob: ObservableObject {
                 _ = NSApp.requestUserAttention(.informationalRequest)
             }
         case "question": question = message
+        case "answered": if question?.id == message.id { question = nil }
         case "approvals": approvals = try? JSONDecoder().decode(ApprovalsReport.self, from: Data(line.utf8))
         case "result":
             result = FilingResult(items: message.items ?? [], packets: message.packets ?? [], cleo_later: message.cleo_later ?? 0)

@@ -16,6 +16,7 @@ check passes). They still log in, enter the emailed code and the PIN in the brow
     {"t": "stamped", "serial": str, "people": int}            5320.23s made and checked (dated today)
     {"t": "event", "kind": step|info|ok|warn|error|banner|section|row|expect|done, "text": str, ...}   atf.emit
     {"t": "question", "id": int, "kind": "continue" | "yesno" | "text", "text": str}   atf.ask
+    {"t": "answered", "id": int}                            browser resolved the matching question automatically
     {"t": "result", "items": [{"serial", "status", "application_number", "submitted"}], "packets": [...], "cleo_later": int}
     {"t": "approvals", ...}  the Check approvals report (see approvals()); questions ask before recording anything
     {"t": "error", "message": str}                            nothing (more) was done; the batch stopped
@@ -24,6 +25,7 @@ Interrupt (SIGINT) = Ctrl-C: file_rows still logs out and closes the browser. Py
 import itertools
 import json
 import os
+import queue
 import re
 import sys
 import threading
@@ -34,6 +36,10 @@ from types import SimpleNamespace
 OUT = sys.stdout
 _lock = threading.Lock()
 _ids = itertools.count(1)
+_input = queue.Queue()
+_EOF = object()
+_reader = None
+LOGIN_POLL_INTERVAL = 1.0
 
 
 def send(**msg):
@@ -42,9 +48,22 @@ def send(**msg):
         OUT.flush()
 
 
-def _read():
-    line = sys.stdin.readline()
-    if not line:
+def _read_stdin(stream, messages):
+    try:
+        for line in stream:
+            messages.put(line)
+    finally:
+        messages.put(_EOF)
+
+
+def _read(timeout=None):
+    global _reader
+    if _reader is None:
+        _reader = threading.Thread(target=_read_stdin, args=(sys.stdin, _input), daemon=True)
+        _reader.start()
+    line = _input.get(timeout=timeout)
+    if line is _EOF:
+        _input.put(_EOF)
         raise KeyboardInterrupt  # the app went away: stop as Ctrl-C would (file_rows logs out)
     return json.loads(line)
 
@@ -64,11 +83,58 @@ def emit(kind, text, **data):
 
 def ask(prompt):
     qid = next(_ids)
-    send(t="question", id=qid, kind=question_kind(prompt), text=str(prompt).strip())
+    kind = question_kind(prompt)
+    text = str(prompt).strip()
+    if kind == "continue":
+        text = re.sub(r"press Enter", "click Continue", text, flags=re.IGNORECASE)
+    send(t="question", id=qid, kind=kind, text=text)
     while True:
         msg = _read()
         if msg.get("id") == qid:
             return str(msg.get("value") or "")
+
+
+def wait_for_login(page, prompt, _original=None):
+    """Watch the browser and app answers on this thread; only stdin reading runs in the daemon.
+    Only for "wait for the eForms home page" prompts: others (open a Form 1 yourself first) keep atf's own wait."""
+    if "eforms home page" not in str(prompt).lower() and _original is not None:
+        return _original(page, prompt)
+    def question():
+        qid = next(_ids)
+        send(t="question", id=qid, kind="continue",
+             text="Log in to eForms in the browser window, MFA included. "
+                  "NFA Desk carries on by itself once your eForms home page shows.")
+        return qid
+
+    qid = question()
+    while True:
+        for tab in [page] + [t for t in page.context.pages if t is not page]:
+            try:
+                logged_in = tab.get_by_text("Log Out", exact=False).first.count() > 0
+            except Exception:
+                continue
+            if logged_in:
+                send(t="answered", id=qid)
+                if tab is not page:
+                    tab.bring_to_front()
+                return tab
+        try:
+            msg = _read(timeout=LOGIN_POLL_INTERVAL)
+        except queue.Empty:
+            continue
+        if msg.get("id") != qid:
+            continue
+        if str(msg.get("value") or "").strip().lower() == "q":
+            raise SystemExit("Stopped before anything was done on eForms.")
+        try:
+            page.get_by_text("Log Out", exact=False).first.wait_for(state="attached", timeout=5000)
+        except Exception:
+            emit("warn", "The browser is not logged in to eForms yet. Finish logging in, MFA included; "
+                 "NFA Desk carries on once your eForms home page shows.")
+            qid = question()
+        else:
+            send(t="answered", id=qid)
+            return page
 
 
 def run(atf, ui, job):
@@ -265,6 +331,8 @@ def main(argv):
         import atf  # noqa: E402
         import ui  # noqa: E402
         atf.emit, atf.ask = emit, ask
+        original = atf._wait_for_login
+        atf._wait_for_login = lambda page, prompt: wait_for_login(page, prompt, original)
         job_fn = JOBS.get(job.get("job") or "file")
         if job_fn is None:
             raise SystemExit("Unknown job")

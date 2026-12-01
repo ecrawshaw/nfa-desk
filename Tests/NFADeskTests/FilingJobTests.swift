@@ -3,6 +3,21 @@ import XCTest
 
 final class FilingJobTests: XCTestCase {
     @MainActor
+    func testAnsweredClearsOnlyTheMatchingQuestion() throws {
+        let job = FilingJob()
+        try job.receive(#"{"t":"phase","name":"browser"}"#)
+        try job.receive(#"{"t":"question","id":7,"kind":"continue","text":"Log in to eForms in the browser window."}"#)
+        try job.receive(#"{"t":"answered","id":6}"#)
+        XCTAssertEqual(job.question?.id, 7)
+        try job.receive(#"{"t":"answered","id":7}"#)
+        XCTAssertNil(job.question)
+        XCTAssertEqual(job.activity.last?.message.id, 7)
+        XCTAssertEqual(job.activity.last?.message.t, "answered")
+        XCTAssertEqual(job.phase, "browser")
+        XCTAssertNil(job.error)
+    }
+
+    @MainActor
     func testReplayUsesLiveProtocolWithoutAProcess() {
         let job = FilingJob()
         job.replay([])
