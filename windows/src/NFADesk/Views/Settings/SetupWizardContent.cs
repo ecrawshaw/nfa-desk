@@ -1,0 +1,428 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using NFADesk.Core;
+using NFADesk.ViewModels;
+using NFADesk.ViewModels.Settings;
+using static NFADesk.Views.SettingsFields;
+
+namespace NFADesk.Views;
+
+public sealed partial class SetupWizardView
+{
+    private void Render()
+    {
+        var offset = renderedStep == Step ? scroll.Offset : default;
+        renderedStep = Step;
+        rail.Children.Clear();
+        railButtons.Clear();
+        string? group = null;
+        foreach (var item in SetupSteps.Steps(Individual))
+        {
+            if (group != item.Group())
+            {
+                group = item.Group();
+                var label = Note(group);
+                label.FontSize = 11;
+                label.Margin = new Thickness(8, 12, 0, 0);
+                rail.Children.Add(label);
+            }
+            var button = ViewParts.Button(item.Title(), () => Navigate(item));
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.Classes.Add("sidebar");
+            button.Classes.Set("selected", item == Step);
+            railButtons.Add(item, button);
+            rail.Children.Add(button);
+        }
+        heading.Children.Clear();
+        heading.Children.AddRange([Note($"STEP {(int)Step} OF 12"), ViewParts.Text(Step.Title(), 28, true), Note(Subtitle()), error]);
+
+        var previous = Step.Previous(Individual);
+        footer.Children.Clear();
+        back = previous is { } destination ? ViewParts.Button("Back", () => Navigate(destination)) : null;
+        advance = AsyncButton(Step == SetupStep.Practice ? "Go to your inventory" : "Continue", AdvanceAsync, accent: true);
+        advance.IsDefault = true;
+        footer.Children.Add(new Separator());
+        workingIndicator = new ProgressBar { Width = 36, IsIndeterminate = true };
+        footer.Children.Add(Trailing((Control?)back ?? new Panel(), workingIndicator, advance));
+
+        documentStatus.Clear();
+        defaults = null;
+        updateEligibility = null;
+        scroll.Content = Step >= SetupStep.Disclaimer && !form.Loaded
+            ? working ? Note("Reading helper settings…") : AsyncButton("Read settings again", PrepareFormAsync)
+            : StepContent();
+        scroll.Offset = offset;
+        UpdateStatus();
+    }
+
+    private bool CanAdvance() => Current && !Locked && (Step < SetupStep.Disclaimer || form.Loaded)
+        && (Step != SetupStep.Helper || workspace is not null)
+        && (Step != SetupStep.Install || model.Ready && (InstallExit is null or 0))
+        && (Step != SetupStep.Practice || Draft.Done.Contains(SetupStep.Check));
+
+    private void UpdateProgress()
+    {
+        foreach (var (step, button) in railButtons)
+        {
+            button.Content = $"{(Draft.Done.Contains(step) ? "✓" : ((int)step).ToString())}    {step.Title()}";
+            button.IsEnabled = !Locked && CanVisit(step);
+        }
+        railProgress.Value = Draft.CompletedCount;
+        complete.Text = $"{Draft.CompletedCount} of 12 complete";
+    }
+
+    private void UpdateStatus()
+    {
+        if (!attached) return;
+        later.IsEnabled = !Locked;
+        if (workingIndicator is not null) workingIndicator.IsVisible = Locked;
+        scroll.IsEnabled = !working && (model.CanSetUp || Step == SetupStep.Install);
+        if (scroll.Content is SelectableTextBlock or TextBlock)
+            scroll.IsEnabled = true;
+        if (advance is not null) advance.IsEnabled = CanAdvance();
+        if (back is not null) back.IsEnabled = !Locked;
+        error.Text = model.SetupDraftError ?? localError ?? form.Error ?? model.Error;
+        error.IsVisible = !string.IsNullOrEmpty(error.Text);
+        errors.Children.Clear();
+        if (attempted.Contains(Step) && Step != SetupStep.Check)
+            foreach (var problem in form.Validation.Errors.Where(problem => Target(problem) == Step))
+                errors.Children.Add(Selectable(problem, Brushes.IndianRed));
+        if (defaults is not null) defaults.IsVisible = form.Validation.Errors.Any(problem => Target(problem) == SetupStep.Options);
+        foreach (var (key, label) in documentStatus)
+        {
+            var result = form.Validation.Documents.FirstOrDefault(document => document.Key == key);
+            label.Text = result is null ? "Choose a file to check it" :
+                $"{(result.Level == "ok" ? "Valid" : result.Level == "missing" ? "Missing" : "Problem")} · {result.Detail}";
+            label.Foreground = result?.Level == "ok" ? Brushes.SeaGreen : result is null ? null : Brushes.DarkOrange;
+        }
+        updateEligibility?.Invoke();
+        UpdateProgress();
+        if (Step == SetupStep.Install) UpdateInstaller();
+    }
+
+    private string Subtitle() => Step switch
+    {
+        SetupStep.Helper => "Connect the folder that fills your forms in eForms.",
+        SetupStep.Install => "A private Python environment and browser for your helper.",
+        SetupStep.Disclaimer => "Please read this before preparing an application.",
+        SetupStep.WhoFiles => "File for your trust or in your own name.",
+        SetupStep.You => "Your details, just as they appear on your documents.",
+        SetupStep.OtherPeople => "Include every other responsible person in your trust.",
+        SetupStep.Documents => "Choose the files once. The helper checks them locally.",
+        SetupStep.Eligibility => "Read every question and choose Yes or No.",
+        SetupStep.Cleo => "Review your notification recipient. Nothing is sent here.",
+        SetupStep.Options => "Choose your backup and update preferences.",
+        SetupStep.Check => "A final check before your first practice run.",
+        _ => "See how the filing flow works. Practice never submits."
+    };
+
+    private Control StepContent() => Step switch
+    {
+        SetupStep.Helper => Helper(),
+        SetupStep.Install => Install(),
+        SetupStep.Disclaimer => Disclaimer(),
+        SetupStep.WhoFiles => WhoFiles(),
+        SetupStep.You => You(),
+        SetupStep.OtherPeople => OtherPeople(),
+        SetupStep.Documents => Documents(),
+        SetupStep.Eligibility => Eligibility(),
+        SetupStep.Cleo => Stack(
+            Note(cleoRead ? "Read from your 5320.23 · edit if needed" :
+                "No CLEO details were read from your template. Type the recipient below."),
+            SettingsFields.Cleo(form), Note("Preparing a CLEO copy does not send it. You arrange delivery yourself.")),
+        SetupStep.Options => Options(),
+        SetupStep.Check => Check(),
+        _ => Practice()
+    };
+
+    private Control Helper()
+    {
+        var panel = Stack(Group("Get the eforms-form1 folder",
+            Note("Download the helper, extract the folder, then choose it here. Already have it? Choose its current location."),
+            ViewParts.Row(fields.Link("Download eforms-form1", MainViewModel.HelperDownloadUrl.AbsoluteUri),
+                new Button { Content = "Choose eforms-form1 folder…", Command = model.ChooseWorkspaceCommand }),
+            Note("NFA Desk needs the helper’s preset support. For now, use the presets branch of ecrawshaw/eforms-form1.")));
+        if (workspace is not null) panel.Children.Add(Selectable(workspace, Brushes.SeaGreen));
+        panel.Children.Add(Note(Privacy));
+        return panel;
+    }
+
+    private Control Disclaimer()
+    {
+        var accept = Toggle("I understand and accept", form.Accepted, form.Accept);
+        accept.IsEnabled = !form.Exists;
+        var panel = Group("Please read and understand", Selectable(form.Options.Disclaimer), accept);
+        if (form.Exists) panel.Children.Add(Note("Already accepted for this workspace"));
+        return Stack(panel, Note(Privacy));
+    }
+
+    private Control WhoFiles()
+    {
+        var panel = Stack(Group("Applicant", Applicant(form, "Who files", Render)));
+        if (form.IsTrust)
+            panel.Children.Add(Group("Your trust", TemplateButton(),
+                Field(form, "Trust name", "trust.name"),
+                Note("Exactly as on the trust document. Your template can fill this in."),
+                fields.File(form, "Trust document PDF", "files.trust_document", "pdf"),
+                Field(form, "Trust document description", "files.trust_document_desc")));
+        else panel.Children.Add(Note("Your name and contact details also come from your eForms account when you sign in."));
+        return panel;
+    }
+
+    private Control You() => Group("You · person filing", TemplateButton(), Person(0),
+        Field(form, "UPIN (optional)", "individual.upin"),
+        Note("Review details read from your 5320.23 and fill in anything missing."));
+
+    private Control TemplateButton() => AsyncButton("Fill from your 5320.23…", () => ChooseTemplateAsync(0));
+
+    private async Task ChooseTemplateAsync(int index)
+    {
+        if (!Locked && await fields.PickFileAsync(["pdf"]) is { } path) await ReadTemplateAsync(path, index);
+    }
+
+    private Control Person(int index) => fields.Person(() => form.Person(index),
+        person => form.Set($"responsible_persons.{index}", person), form.Options, full: true);
+
+    private string PersonName(int index)
+    {
+        if (index == 0) return "You";
+        var name = $"{form.Text($"responsible_persons.{index}.first_name")} {form.Text($"responsible_persons.{index}.last_name")}".Trim();
+        return name.Length == 0 ? $"Responsible person {index + 1}" : name;
+    }
+
+    private Control OtherPeople()
+    {
+        var panel = Stack(Note("Your details are in You. Each other person needs their own signed 5320.23, photo and fingerprint file."));
+        for (var i = 1; i < form.People.Count; i++)
+        {
+            var index = i;
+            panel.Children.Add(new Expander
+            {
+                Header = PersonName(index), HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = Stack(Person(index), ViewParts.Button("Remove person", () =>
+                {
+                    form.RemovePerson(index);
+                    Render();
+                }))
+            });
+        }
+        panel.Children.Add(ViewParts.Button("Add responsible person", () =>
+        {
+            form.AddPerson();
+            Render();
+        }));
+        return panel;
+    }
+
+    private Control PersonPicker()
+    {
+        var choices = Enumerable.Range(0, Individual ? 1 : Math.Max(1, form.People.Count)).Select(PersonName).ToArray();
+        var people = new ComboBox { ItemsSource = choices, SelectedIndex = PersonIndex };
+        people.SelectionChanged += (_, _) =>
+        {
+            if (people.SelectedIndex < 0 || people.SelectedIndex == selectedPerson) return;
+            selectedPerson = people.SelectedIndex;
+            Render();
+        };
+        return Labeled("Person", people);
+    }
+
+    private string? TemplatePath(int index)
+    {
+        if (index == 0)
+            return form.NewTemplate.Length > 0 ? form.NewTemplate :
+                form.TemplateExists && workspace is not null ? Path.Combine(workspace, "forms", "5320.23.pdf") : null;
+        if (form.Copies.TryGetValue(SettingsForm.CopyKey(index), out var path)) return path;
+        var name = form.Text($"responsible_persons.{index}.template");
+        return name.Length == 0 || workspace is null ? null : Path.Combine(workspace, "forms", name);
+    }
+
+    private Control TemplateRow(int index)
+    {
+        var text = ViewParts.Text(index == 0 && Individual ? "5320.23 template · optional for an individual" : "Signed 5320.23 template PDF");
+        var choose = AsyncButton("Choose PDF…", () => ChooseTemplateAsync(index));
+        var path = TemplatePath(index);
+        var panel = Stack(path is null ? Trailing(text, choose) : Trailing(text, choose,
+            AsyncButton("Read again", () => ReadTemplateAsync(path, index, replacing: false))));
+        if (path is not null) panel.Children.Add(Selectable(path));
+        if (form.IsTrust) panel.Children.Add(DocumentStatus($"template.{index}"));
+        return panel;
+    }
+
+    private Control DocumentRow(string title, string key, params string[] extensions) =>
+        Stack(fields.File(form, title, key, extensions), DocumentStatus(key));
+
+    private Control DocumentStatus(string key)
+    {
+        var label = Selectable(null);
+        label.FontSize = 12;
+        documentStatus[key] = label;
+        return label;
+    }
+
+    private Control Documents()
+    {
+        var index = PersonIndex;
+        var panel = Stack();
+        if (form.IsTrust || form.NewTemplate.Length > 0) panel.Children.Add(PersonPicker());
+        panel.Children.Add(Note("Make each 5320.23 once in eForms with serial TEMPLATE and caliber 00. Choose the signed ATF copy. Each person uses the CLEO where they live."));
+        if (form.Options.GeneratorUrl.Length > 0)
+            panel.Children.Add(fields.Link("Create a 5320.23 template", form.Options.GeneratorUrl));
+        var person = Group(PersonName(index));
+        if (form.IsTrust || index == 0) person.Children.Add(TemplateRow(index));
+        var prefix = index == 0 ? "files" : $"responsible_persons.{index}";
+        person.Children.AddRange([DocumentRow("Passport-style photo", $"{prefix}.photo", "jpg", "jpeg", "png"),
+            DocumentRow("Fingerprint card (.eft)", $"{prefix}.eft", "eft")]);
+        panel.Children.Add(person);
+        if (form.IsTrust) panel.Children.Add(Group("Trust document", DocumentRow("Trust document PDF", "files.trust_document", "pdf")));
+        panel.Children.Add(Group("Supporting documents · optional", fields.SupportingDocuments(form)));
+        if (templateNote is not null) panel.Children.Add(Note(templateNote));
+        return panel;
+    }
+
+    private Control Eligibility()
+    {
+        var panel = Stack();
+        if (form.IsTrust)
+            panel.Children.AddRange([PersonPicker(), Note("Review these alongside each person’s signed 5320.23. Their template remains the filing document.")]);
+        var questions = Group("Questions 11.A–11.M.1");
+        var warning = Note("");
+        updateEligibility = () =>
+        {
+            warning.Text = form.EligibilityYes
+                ? "Stop here. This helper only files when every answer is No. Review the full question in eForms."
+                : "Every question needs an answer. The helper only files when every answer is No.";
+            warning.Foreground = form.EligibilityYes ? Brushes.IndianRed : null;
+        };
+        var path = form.IsTrust ? $"responsible_persons.{PersonIndex}.answers" : "individual.answers";
+        foreach (var question in form.Options.Questions) questions.Children.Add(Question(form, path, question, updateEligibility));
+        panel.Children.AddRange([questions, warning]);
+        return panel;
+    }
+
+    private Control Options()
+    {
+        defaults = Group("Defaults need attention",
+            Note("Restore the helper’s defaults to continue. You can edit the model, description and overall length in Settings after setup."),
+            ViewParts.Button("Restore helper defaults", form.RestoreFirearmDefaults));
+        return Stack(Group("Storage & updates", fields.Options(form)), defaults);
+    }
+
+    private Control Check()
+    {
+        var panel = Stack(Trailing(ViewParts.Text(form.Exists && form.Validation.Errors.Length == 0
+            ? "Settings saved" : "Review the items below", 16, true), AsyncButton("Check again", CheckSetupAsync)));
+        foreach (var problem in form.Validation.Errors) panel.Children.Add(CheckRow(problem, "", false, Target(problem)));
+        if (!form.EligibilityComplete)
+            panel.Children.Add(CheckRow("Eligibility", form.EligibilityYes ? "An answer is Yes. Stop here." :
+                "Answer every question for each person.", false, SetupStep.Eligibility));
+        foreach (var check in model.SetupChecks)
+            if (check.Label != "Settings" || form.Exists)
+                panel.Children.Add(CheckRow(check.Label, check.Detail, check.Level == "ok", Target(check.Label + " " + check.Detail)));
+        foreach (var problem in form.Problems) panel.Children.Add(CheckRow(problem, "", false, Target(problem)));
+        return panel;
+    }
+
+    private Control CheckRow(string label, string detail, bool okay, SetupStep destination)
+    {
+        var title = ViewParts.Text(okay ? $"✓  {label}" : label, 14, true);
+        title.Foreground = okay ? Brushes.SeaGreen : Brushes.DarkOrange;
+        var text = Stack(title);
+        if (detail.Length > 0) text.Children.Add(Selectable(detail));
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(16, 128, 128, 128)), CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12), Child = okay ? text : Trailing(text, ViewParts.Button("Fix", () => Navigate(destination)))
+        };
+    }
+
+    private Control Practice()
+    {
+        var skipped = Note("Practice skipped. You can try it later from your inventory.");
+        skipped.IsVisible = skippedPractice;
+        var practice = AsyncButton("Add a test item TEST-001 and practice", PracticeAsync, accent: true);
+        practice.IsEnabled = form.Exists && form.EligibilityComplete && Draft.Done.Contains(SetupStep.Check);
+        var skip = ViewParts.Button("Skip", () =>
+        {
+            skippedPractice = true;
+            Draft.Done.Add(SetupStep.Practice);
+            Stash();
+            skipped.IsVisible = true;
+        });
+        return Stack(Group("Meet your filing flow.",
+            Note("Add one queued item with serial TEST-001, then open a practice run. The helper fills eForms and stops before signing and submission."),
+            Labeled("Serial", ViewParts.Text("TEST-001")), Labeled("Submission", ViewParts.Text("Disabled for practice")),
+            Note("You can remove the test item from your inventory afterwards."),
+            ViewParts.Row(practice, skip), skipped), Note(Privacy));
+    }
+
+    private TextBlock? installTitle;
+    private TextBlock? installError;
+    private ProgressBar? installProgress;
+    private TextBox? installLog;
+    private Button? installStart;
+    private Button? installStop;
+    private readonly Dictionary<InstallPhase, TextBlock> installPhases = [];
+
+    private Control Install()
+    {
+        installTitle = ViewParts.Text("", 16, true);
+        installError = ViewParts.Text("");
+        installError.Foreground = Brushes.IndianRed;
+        installProgress = new ProgressBar { Maximum = 4 };
+        installStart = AsyncButton("Install dependencies", model.InstallForSetupAsync, accent: true);
+        installStop = ViewParts.Button("Stop installation", model.Interrupt);
+        installLog = new TextBox { IsReadOnly = true, Height = 210, FontFamily = FontFamily.Parse("monospace"), FontSize = 11 };
+        var details = new Expander { Header = "Show details", Content = installLog, IsExpanded = showInstallDetails };
+        details.Expanded += (_, _) => showInstallDetails = true;
+        details.Collapsed += (_, _) => showInstallDetails = false;
+        var panel = Stack(installTitle, installProgress);
+        installPhases.Clear();
+        foreach (var phase in new[] { InstallPhase.Python, InstallPhase.Dependencies, InstallPhase.Browser })
+        {
+            var label = Note(phase.Title());
+            installPhases[phase] = label;
+            panel.Children.Add(label);
+        }
+        panel.Children.AddRange([installError, installStart, installStop, details,
+            Note("Everything is installed for this helper folder. This can take a few minutes.")]);
+        UpdateInstaller();
+        UpdateInstallerLog();
+        return panel;
+    }
+
+    private void UpdateInstaller()
+    {
+        if (installTitle is null) return;
+        var installer = model.SetupInstaller;
+        var phase = installer.Workspace == workspace ? installer.Phase : InstallPhase.Starting;
+        var exit = InstallExit;
+        var running = installer.Running && installer.Workspace == workspace;
+        installTitle.Text = running ? phase.Title() : exit == 0 ? "Your helper is ready" :
+            exit is not null ? "Installation needs attention" : model.Ready ? "Dependencies are installed" : "Install dependencies";
+        installProgress!.IsVisible = running;
+        installProgress.Value = (double)phase;
+        foreach (var (item, label) in installPhases)
+        {
+            var done = exit == 0 || phase > item;
+            label.Text = $"{(done ? "✓" : "○")}  {item.Title()}";
+            label.Foreground = done ? Brushes.SeaGreen : null;
+        }
+        installError!.IsVisible = exit is not null and not 0;
+        installError.Text = $"The installer ended with exit code {exit}. Review the details, then retry.";
+        installStart!.IsVisible = !running;
+        installStart.IsEnabled = !Locked && workspace is not null;
+        installStart.Content = exit is not null and not 0 ? "Retry" : model.Ready ? "Repair installation" : "Install dependencies";
+        installStop!.IsVisible = running;
+        installStop.IsEnabled = !installer.StopRequested;
+    }
+
+    private void UpdateInstallerLog()
+    {
+        if (installLog is null) return;
+        installLog.Text = model.SetupInstaller.Workspace == workspace && model.SetupInstaller.Log.Length > 0
+            ? model.SetupInstaller.Log : "Installer output appears here.";
+    }
+}

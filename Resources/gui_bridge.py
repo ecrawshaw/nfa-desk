@@ -290,7 +290,12 @@ def main(argv):
     root, action = Path(argv[1]).resolve(), argv[2]
     proto = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     os.dup2(2, 1)  # raw writes to fd 1 (child processes) now reach the app's plain-output pipe
-    channel = Channel(proto, sys.stdin)
+    stdin = sys.stdin
+    if os.environ.get("NFADESK_STOP_FILE"):
+        from stopwatch import Input, start
+        start(os.environ["NFADESK_STOP_FILE"])
+        stdin = Input(stdin)
+    channel = Channel(proto, stdin)
     sys.stdout = OutStream(channel)
     columns = int(os.environ.get("EFORMS_GUI_COLUMNS") or 100)
     sys.modules["questionary"] = make_questionary(channel)

@@ -7,3 +7,6 @@ dist/
 __pycache__/
 .pytest_cache/
 .DS_Store
+windows/.agent-logs/
+windows/**/bin/
+windows/**/obj/

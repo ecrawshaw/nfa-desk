@@ -49,6 +49,9 @@ def send(**msg):
 
 
 def _read_stdin(stream, messages):
+    if os.environ.get("NFADESK_STOP_FILE"):
+        from stopwatch import stdin_lines
+        stream = stdin_lines(stream)
     try:
         for line in stream:
             messages.put(line)
@@ -61,7 +64,11 @@ def _read(timeout=None):
     if _reader is None:
         _reader = threading.Thread(target=_read_stdin, args=(sys.stdin, _input), daemon=True)
         _reader.start()
-    line = _input.get(timeout=timeout)
+    if os.environ.get("NFADESK_STOP_FILE"):
+        from stopwatch import read_queue
+        line = read_queue(_input, timeout)
+    else:
+        line = _input.get(timeout=timeout)
     if line is _EOF:
         _input.put(_EOF)
         raise KeyboardInterrupt  # the app went away: stop as Ctrl-C would (file_rows logs out)
@@ -327,6 +334,9 @@ def main(argv):
     os.chdir(root)
     sys.path.insert(0, str(root / "src"))
     try:
+        if os.environ.get("NFADESK_STOP_FILE"):
+            from stopwatch import start
+            start(os.environ["NFADESK_STOP_FILE"])
         job = _read()
         import atf  # noqa: E402
         import ui  # noqa: E402

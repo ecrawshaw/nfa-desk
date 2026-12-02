@@ -1,0 +1,347 @@
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using NFADesk.Core;
+using NFADesk.ViewModels;
+
+namespace NFADesk.Views;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly MainViewModel model;
+    internal static string ThisComputer => OperatingSystem.IsWindows() ? "this PC" : "this Mac";
+    private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(15) };
+    private readonly Dictionary<Section, Button> navigation = [];
+    private readonly Dictionary<Section, Control> pages;
+    private readonly WelcomeView welcome;
+    private HelperSession? observedSession;
+    private Window? sheet;
+    private Window? previewWindow;
+    private Window? workspaceWindow;
+    private bool showingCloseGuard;
+    private object? currentFullPage;
+
+    public MainWindow() : this(new MainViewModel()) { }
+
+    public MainWindow(MainViewModel model)
+    {
+        this.model = model;
+        AvaloniaXamlLoader.Load(this);
+        DataContext = model;
+        pages = new()
+        {
+            [Section.Inventory] = new BoardView(model),
+            [Section.Approvals] = new ApprovalsPage(model),
+            [Section.CleoPackets] = new CleoPacketsPage(model),
+            [Section.Presets] = new PresetsPage(model),
+            [Section.Documents] = new DocumentsPage(model)
+        };
+        welcome = new WelcomeView(model);
+        model.PickWorkspace = PickWorkspaceAsync;
+        BuildNavigation();
+
+        Menu("ShowProject").Header = OperatingSystem.IsWindows() ? "Show Project in File Explorer" : "Show Project in Finder";
+        Menu("PreviewRun").Click += (_, _) => model.ShowRunPreview = true;
+        Menu("Classic").Click += (_, _) => { model.ClassicTerminal = true; model.ShowClassicHelper = true; };
+        Menu("Add").Click += (_, _) => model.ShowAdd = true;
+        Menu("Check").Click += (_, _) => model.ShowSetup = true;
+        Menu("FileQueued").Click += (_, _) => model.OpenFiling();
+        Menu("Settings").Click += (_, _) => model.ShowSettings = true;
+        Button("SidebarSettings").Click += (_, _) => model.ShowSettings = true;
+        Button("SidebarPhone").Click += (_, _) => model.ShowPhone = true;
+        Button("CheckApprovals").Click += (_, _) => model.OpenBrowserJob(BrowserJobMode.Approvals);
+        Button("AddItems").Flyout = AddItemsFlyout(model);
+        Button("DismissError").Click += (_, _) => { model.Error = null; model.SetupDraftError = null; };
+        Button("ContinueSetup").Click += (_, _) =>
+        {
+            var issue = model.SetupChecks.FirstOrDefault(check => check.Level != "ok");
+            var step = issue is null ? (SetupStep?)null : SetupSteps.Fixing(issue.Label + " " + issue.Detail);
+            model.OpenSetup(step);
+        };
+        Button("ForceQuit").Click += async (_, _) => await OfferForceQuitAsync();
+        Opened += async (_, _) => await Task.WhenAll(model.RefreshAsync(), model.LoadOverviewAsync());
+        Activated += (_, _) =>
+        {
+            if (!model.CanSetUp) return;
+            _ = model.RefreshAsync();
+            _ = model.LoadOverviewAsync();
+        };
+        refreshTimer.Tick += (_, _) =>
+        {
+            if (IsActive && model.CanSetUp) _ = model.RefreshAsync();
+        };
+        refreshTimer.Start();
+        Closed += (_, _) => refreshTimer.Stop();
+        Closing += (_, args) => args.Cancel = !CanClose();
+        model.PropertyChanged += HandleModelChanged;
+        UpdateChrome();
+    }
+
+    private T Get<T>(string name) where T : Control => this.FindControl<T>(name)!;
+    private Button Button(string name) => Get<Button>(name);
+    private MenuItem Menu(string name) => Get<MenuItem>(name);
+    private void Text(string name, string? value) => Get<TextBlock>(name).Text = value;
+    private void Show(string name, bool visible) => Get<Control>(name).IsVisible = visible;
+
+    private void BuildNavigation()
+    {
+        foreach (var section in Enum.GetValues<Section>())
+        {
+            var button = ViewParts.Button(section.Title(), () => model.Section = section);
+            button.Classes.Add("sidebar");
+            navigation.Add(section, button);
+            Get<StackPanel>(section is Section.Presets or Section.Documents ? "LibraryLinks" : "WorkspaceLinks")
+                .Children.Add(button);
+        }
+    }
+
+    internal static MenuFlyout AddItemsFlyout(MainViewModel model) => new()
+    {
+        Items =
+        {
+            ViewParts.MenuItem("Suppressor…", () => model.ShowAdd = true),
+            ViewParts.MenuItem("From a preset…", () => { model.PresetPreselect = null; model.ShowPresets = true; }),
+            ViewParts.MenuItem("SBR / SBS / AOW…", () => model.ShowNfaAdd = true)
+        }
+    };
+
+    private async Task<string?> PickWorkspaceAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose your eforms-form1 folder", AllowMultiple = false
+        });
+        return folders.FirstOrDefault()?.TryGetLocalPath();
+    }
+
+    private void HandleModelChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        switch (args.PropertyName)
+        {
+            case nameof(MainViewModel.ShowAdd) when model.ShowAdd:
+                ShowSheet("Add items", new AddItemSheet(model), () => model.ShowAdd = false); break;
+            case nameof(MainViewModel.ShowPresets) when model.ShowPresets:
+                ShowSheet("Add from a preset", new PresetSheet(model), () => model.ShowPresets = false); break;
+            case nameof(MainViewModel.ShowNfaAdd) when model.ShowNfaAdd:
+                ShowSheet("Add an SBR, SBS or AOW", new NfaAddSheet(model), () => model.ShowNfaAdd = false); break;
+            case nameof(MainViewModel.ShowSetup) when model.ShowSetup:
+                ShowSheet("Check setup", new SetupCheckSheet(model), () => model.ShowSetup = false); break;
+            case nameof(MainViewModel.ShowFiling) when model.ShowFiling:
+                ShowSheet(model.FilingForce ? "Re-file" : "File queued items", new FilingWizard(model), () => model.ShowFiling = false); break;
+            case nameof(MainViewModel.ShowResolve) when model.ShowResolve:
+                ShowSheet("Resolve pending items", new ResolveSheet(model), () => model.ShowResolve = false); break;
+            case nameof(MainViewModel.BrowserJob) when model.BrowserJob is { } mode:
+                ShowBrowserJobSheet(mode);
+                break;
+            case nameof(MainViewModel.ShowSettings) when model.ShowSettings:
+                ShowSheet("Settings", new SettingsView(model), () => model.ShowSettings = false); break;
+            case nameof(MainViewModel.ShowAdvanced) when model.ShowAdvanced:
+                ShowSheet("Advanced", new AdvancedSheet(model), () => model.ShowAdvanced = false); break;
+            case nameof(MainViewModel.ShowPhone) when model.ShowPhone:
+                ShowSheet("Your inventory on your phone", new PhoneSheet(model), () => model.ShowPhone = false); break;
+            case nameof(MainViewModel.ShowRunPreview) when model.ShowRunPreview:
+                ShowPreview(); break;
+            case nameof(MainViewModel.ShowClassicHelper) when model.ShowClassicHelper:
+                ShowWorkspaceWindow(); break;
+            case nameof(MainViewModel.Search) or nameof(MainViewModel.Filter) or nameof(MainViewModel.VisibleItems)
+                or nameof(MainViewModel.Selected) or nameof(MainViewModel.Overview):
+                break;
+            default: UpdateChrome(); break;
+        }
+    }
+
+    private void ShowSheet(string title, Control content, Action dismissed)
+    {
+        if (sheet is not null) { dismissed(); return; }
+        if (content is FilingSheet filing) { ShowFilingSheet(title, filing, dismissed); return; }
+        var window = new Window
+        {
+            Title = title, Width = 700, Height = 520, MinWidth = 360, MinHeight = 240, DataContext = model,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var close = ViewParts.Button("Close", window.Close);
+        close.IsCancel = true;
+        close.HorizontalAlignment = HorizontalAlignment.Right;
+        close.Margin = new Thickness(16);
+        DockPanel.SetDock(close, Dock.Bottom);
+        if (content is SettingsView settings)
+        {
+            window.Content = settings;
+            settings.ConfigureHost(window);
+        }
+        else if (content is PhoneSheet phone)
+        {
+            window.Content = phone;
+            phone.ConfigureHost(window);
+        }
+        else window.Content = new DockPanel { Children = { close, content } };
+        sheet = window;
+        window.Closed += (_, _) => { sheet = null; dismissed(); };
+        _ = window.ShowDialog(this);
+    }
+
+    private void ShowPreview()
+    {
+        if (previewWindow is not null) { previewWindow.Activate(); return; }
+        var window = new Window
+        {
+            Title = "Run preview · sample data", Width = 1280, Height = 820, MinWidth = 1060, MinHeight = 700,
+            Content = new RunPreview()
+        };
+        previewWindow = window;
+        window.Closed += (_, _) => { previewWindow = null; model.ShowRunPreview = false; };
+        window.Show(this);
+    }
+
+    private void ShowWorkspaceWindow()
+    {
+        if (workspaceWindow is not null) { workspaceWindow.Activate(); return; }
+        var window = new Window
+        {
+            Title = "Classic helper", Width = 940, Height = 670, MinWidth = 900, MinHeight = 650, DataContext = model
+        };
+        window.Content = new WorkspaceView(model, () => OfferForceQuitAsync(window));
+        window.Closing += (_, args) => { if (model.Running) args.Cancel = !CanClose(window); };
+        workspaceWindow = window;
+        window.Closed += (_, _) =>
+        {
+            workspaceWindow = null;
+            model.ShowClassicHelper = false;
+        };
+        window.Show(this);
+    }
+
+    private void UpdateChrome()
+    {
+        var items = model.Snapshot.Items;
+        foreach (var (section, button) in navigation)
+        {
+            var count = section switch
+            {
+                Section.Inventory => items.Length,
+                Section.Approvals => items.Count(item => item.Status == "approved" && !item.Built),
+                Section.CleoPackets => items.Count(item => item.Status == "filed"),
+                _ => (int?)null
+            };
+            button.Content = count is int number ? $"{section.Title()}   {number:N0}" : section.Title();
+            button.Classes.Set("selected", section == model.Section);
+        }
+
+        var name = model.TrustName.Length == 0 ? "Your workspace" : model.TrustName;
+        Text("WorkspaceName", name);
+        Text("WorkspaceStorage", model.Snapshot.Remote ? "Server snapshot" : $"Stored on {ThisComputer}");
+        Text("SetupStorage", $"Your progress is saved on {ThisComputer}.");
+        Text("SectionTitle", model.Section.Title());
+        Text("SectionSubtitle", name);
+        Get<ContentControl>("Page").Content = pages[model.Section];
+        Show("NoticeBanner", model.ActiveRun is null && model.Notice is not null);
+        var error = model.SetupDraftError ?? model.Error;
+        Get<SelectableTextBlock>("ErrorText").Text = error;
+        Show("ErrorBanner", model.ActiveRun is null && error is not null);
+        var setupTitle = model.SetupBanner;
+        Show("SetupBanner", setupTitle is not null);
+        Text("SetupBannerTitle", setupTitle);
+        Button("ContinueSetup").Content = model.Snapshot.Configured && model.SetupChecks.Any(c => c.Level != "ok") ? "Fix" : "Continue setup";
+        Button("ContinueSetup").IsEnabled = model.CanSetUp;
+
+        var canUse = model.CanUseWorkspace;
+        foreach (var item in new[] { "Add", "Check", "FileQueued", "Settings" }) Menu(item).IsEnabled = canUse;
+        Menu("ChooseProject").IsEnabled = model.CanSetUp;
+        Menu("ShowProject").IsEnabled = model.Workspace is not null;
+        Menu("RefreshInventory").IsEnabled = canUse && !model.Loading;
+        Menu("SetUp").IsEnabled = model.CanSetUp;
+        Menu("InterruptSession").IsEnabled = model.Running;
+        Menu("Classic").IsEnabled = canUse;
+        foreach (var button in new[] { "SidebarSettings", "SidebarPhone", "AddItems", "CheckApprovals" })
+            Button(button).IsEnabled = canUse;
+        Button("RefreshToolbar").IsEnabled = canUse && !model.Loading;
+        Show("RefreshProgress", model.Loading);
+        UpdatePage();
+        UpdateSessionStrip();
+    }
+
+    private void UpdatePage()
+    {
+        object? page = model.ActiveRun ?? (object?)(
+            model.ShowSetupWizard ? (typeof(SetupWizardView), model.Workspace) :
+            model.InstallingInMain ? welcome : null);
+        Show("Library", page is null);
+        Show("FullPage", page is not null);
+        if (Equals(currentFullPage, page)) return;
+        currentFullPage = page;
+        Get<ContentControl>("FullPage").Content = page switch
+        {
+            ActiveRun run => CreateRunView(run),
+            WelcomeView view => view,
+            not null => new SetupWizardView(model),
+            _ => null
+        };
+    }
+
+    private void UpdateSessionStrip()
+    {
+        var session = model.ActiveRun is null ? model.StoppingSession : null;
+        if (!ReferenceEquals(observedSession, session))
+        {
+            if (observedSession is not null) observedSession.PropertyChanged -= SessionChanged;
+            observedSession = session;
+            if (session is not null) session.PropertyChanged += SessionChanged;
+        }
+        Show("SessionBar", session is not null);
+        if (session is null) return;
+        Text("SessionStatus", session.ProcessError ?? (session.CanForceQuit ? "Still stopping…" :
+            session.StopRequested && session.Running ? "Stopping…" : session.Running ?
+            model.ActiveRun?.Kind.Title() ?? "Session active" : "Finished"));
+        Button("StopSession").Content = model.ActiveRun is null ? "Interrupt" : "Stop";
+        Button("StopSession").IsEnabled = !session.StopRequested;
+        Show("StopSession", session.Running);
+        Show("ForceQuit", session.CanForceQuit);
+        Show("DoneRun", model.ActiveRun is not null && !session.Running);
+    }
+
+    private void SessionChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(HelperSession.Running) or nameof(HelperSession.StopRequested)
+            or nameof(HelperSession.CanForceQuit) or nameof(HelperSession.ProcessError)) UpdateSessionStrip();
+    }
+
+    private async Task OfferForceQuitAsync(Window? owner = null)
+    {
+        if (model.StoppingSession is not { CanForceQuit: true } session) return;
+        if (await ViewParts.ConfirmAsync(owner ?? this, "Still stopping…", "If you force quit, eForms may still be logged in.",
+            "Keep waiting", "Force quit")) session.ForceQuit();
+    }
+
+    internal bool CanClose(Window? owner = null)
+    {
+        if (Get<ContentControl>("FullPage").Content is SetupWizardView { Working: true }) return false;
+        if (!model.PersistSetupDraft()) return false;
+        var browser = model.ActiveRun?.Job.Running == true;
+        if (!browser && !model.Running && !model.PhoneServer.Running) return true;
+        if (!showingCloseGuard)
+            Dispatcher.UIThread.Post(() => _ = ShowCloseGuardAsync(owner ?? this, browser));
+        return false;
+    }
+
+    private async Task ShowCloseGuardAsync(Window owner, bool browser)
+    {
+        if (showingCloseGuard) return;
+        showingCloseGuard = true;
+        try
+        {
+            if (browser)
+                await ViewParts.ConfirmAsync(owner, "A browser run is still active",
+                    "Use Stop in the run window and wait for the helper to log out before closing.", "Return to Run");
+            else if (await ViewParts.ConfirmAsync(owner, "A session is still running",
+                "Finish the session in Workspace, or interrupt it and wait for it to end before closing the app.",
+                "Return to Session", "Interrupt Session"))
+                model.Interrupt();
+        }
+        finally { showingCloseGuard = false; }
+    }
+}
