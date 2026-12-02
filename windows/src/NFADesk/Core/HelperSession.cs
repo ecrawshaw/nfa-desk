@@ -17,6 +17,7 @@ public abstract partial class HelperSession : ObservableObject
     [ObservableProperty] private string? processError;
 
     public Task<int>? Completion { get; private set; }
+    public static TimeSpan DrainTimeout { get; } = TimeSpan.FromSeconds(3);
 
     protected Task<int> Launch(ProcessStartInfo info, string? initialLine = null, bool keepInputOpen = true)
     {
@@ -46,7 +47,7 @@ public abstract partial class HelperSession : ObservableObject
     {
         // Start the three reads before sending any input. Each continuation runs on the caller's context.
         await Task.Yield();
-        var output = ReadAsync(child.StandardOutput, ReadStdout);
+        var output = ReadAsync(child.StandardOutput, line => { if (ReferenceEquals(process, child)) ReadStdout(line); });
         var error = ReadStderrAsync(child.StandardError);
         var exit = child.WaitForExitAsync();
         try
@@ -60,7 +61,14 @@ public abstract partial class HelperSession : ObservableObject
             Interrupt();
         }
 
-        try { await Task.WhenAll(output, error, exit); }
+        try
+        {
+            await exit;
+            // A grandchild (the browser driver) can inherit the pipes and keep them open after the helper exits.
+            // Give the readers a moment to drain, then finish anyway so the app never waits on it.
+            var drained = Task.WhenAll(output, error);
+            if (await Task.WhenAny(drained, Task.Delay(DrainTimeout)) == drained) await drained;
+        }
         catch (Exception ex) { ProcessError = ex.Message; }
         var code = child.HasExited ? child.ExitCode : -1;
 

@@ -104,7 +104,7 @@ public sealed class FilingWizard : FilingSheet
         if (plan.Items.Length == 0) panel.Children.Add(Secondary("Nothing to file"));
         foreach (var problem in plan.Problems) panel.Children.Add(Label(problem, ErrorBrush));
         panel.Children.Add(Card(Label("Enter your login, emailed code, SSN (if selected below) and signing PIN directly in eForms."), "#144488FF"));
-        panel.Children.Add(Secondary($"{plan.Items.Length} ITEMS IN THIS RUN", 12, true));
+        panel.Children.Add(Secondary(plan.Items.Length == 1 ? "1 ITEM IN THIS RUN" : $"{plan.Items.Length} ITEMS IN THIS RUN", 12, true));
         panel.Children.Add(ItemsTable(plan));
         panel.Children.Add(Secondary("FILING DETAILS", 12, true));
 

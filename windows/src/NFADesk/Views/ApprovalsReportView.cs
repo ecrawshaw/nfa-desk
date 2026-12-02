@@ -11,7 +11,7 @@ public sealed class ApprovalsReportView : UserControl
         var other = string.IsNullOrEmpty(report.OtherNfa) ? "" : $", {report.OtherNfa}";
         var unreadable = report.Unreadable > 0 ? $"; {report.Unreadable} with a type that couldn't be read (not recorded)" : "";
         var content = RunParts.Stack(14, RunParts.Selectable(
-            $"{report.Total} approved Form 1s: {report.Suppressors} suppressor(s){other}{unreadable}", 16, true));
+            $"{report.Total} approved Form 1{(report.Total == 1 ? "" : "s")}: {report.Suppressors} suppressor(s){other}{unreadable}", 16, true));
 
         if (report.Alerts is { Length: > 0 })
         {

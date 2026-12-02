@@ -44,7 +44,7 @@ public sealed partial class Platform(bool isWindows, string appData, string loca
         : Command("/bin/bash", workspace, "-x", InstallerName);
 
     public ProcessStartInfo ClassicHelper(string workspace) => IsWindows
-        ? new ProcessStartInfo("cmd.exe", "/d /c atf.cmd") { WorkingDirectory = workspace, UseShellExecute = true }
+        ? new ProcessStartInfo("cmd.exe", "/d /k atf.cmd") { WorkingDirectory = workspace, UseShellExecute = true }
         : Command("open", workspace, "-a", "Terminal", Path.Combine(workspace, "atf"));
 
     public ProcessStartInfo OpenPath(string path) => IsWindows
@@ -52,7 +52,7 @@ public sealed partial class Platform(bool isWindows, string appData, string loca
         : Command("open", "", path);
 
     public ProcessStartInfo RevealPath(string path) => IsWindows
-        ? Command("explorer.exe", "", $"/select,{path}")
+        ? new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
         : Command("open", "", "-R", path);
 
     public static string Resource(string name) => Path.Combine(AppContext.BaseDirectory, "Resources", name + ".py");

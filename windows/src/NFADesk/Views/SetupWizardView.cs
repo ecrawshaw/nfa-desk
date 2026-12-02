@@ -281,7 +281,7 @@ public sealed partial class SetupWizardView : UserControl
             form.ApplyTemplate(values, index, replacing);
             templateNote = values.Count == 0
                 ? "No answers could be read from this PDF. Type your details and CLEO recipient in their steps."
-                : $"Read {values.Count} answers from the 5320.23 · review and edit if needed.";
+                : $"Read {ViewParts.Count(values.Count, "answer")} from the 5320.23 · review and edit if needed.";
             form.Error = null;
             return true;
         }

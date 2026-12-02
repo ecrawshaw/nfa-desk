@@ -215,13 +215,13 @@ public sealed class PresetSheet : FilingSheet
     {
         if (preview.IsCurrent) catalogError = null;
         var count = preview.Value?.Rows.Length ?? 0;
-        previewCount.Text = $"· {count} items";
+        previewCount.Text = $"· {ViewParts.Count(count, "item")}";
         previewProgress.IsVisible = preview.Loading;
         previewProblems.Children.Clear();
         foreach (var problem in preview.Value?.Problems ?? [])
             previewProblems.Children.Add(draft.IsInitialProblem(problem) ? Secondary(problem) : Label(problem, ErrorBrush));
         previewTable.ItemsSource = preview.Value?.Rows ?? [];
-        add.Content = saving ? "Adding…" : $"Add {count} items";
+        add.Content = saving ? "Adding…" : $"Add {ViewParts.Count(count, "item")}";
         add.IsEnabled = Ready;
         dismiss.IsEnabled = cancel.IsEnabled = picker.IsEnabled = !saving;
         editor.IsEnabled = loaded && !saving;
@@ -239,14 +239,14 @@ public sealed class PresetSheet : FilingSheet
         {
             var result = await Model.EngineAsync<PresetAdded>("preset_add", parameters);
             added = result.Added;
-            Model.DidWrite($"Added {added.Length} items from a preset");
+            Model.DidWrite($"Added {ViewParts.Count(added.Length, "item")} from a preset");
         }
         catch (Exception ex) { saveError = ex.Message; }
         saving = false;
         Render();
         if (added.Length == 0) return;
         preview.Invalidate();
-        body.Content = Stack(12, Label($"Added {added.Length} items to the queue", SuccessBrush), Label(string.Join(", ", added)));
+        body.Content = Stack(12, Label($"Added {ViewParts.Count(added.Length, "item")} to the queue", SuccessBrush), Label(string.Join(", ", added)));
         footer.Content = Footer(null, CloseButton("Close"),
             ViewParts.Button("File these now", () => _ = FileAddedAsync(), accent: true));
     }

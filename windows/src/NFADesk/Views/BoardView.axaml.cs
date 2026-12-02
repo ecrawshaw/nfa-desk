@@ -150,7 +150,7 @@ public sealed partial class BoardView : UserControl
             ? (model.Snapshot.Seen.Length == 0 ? "Server snapshot · not synced yet" : $"Last synced {model.Snapshot.Seen}")
             : (model.LastRefreshed is { } date ? $"Last checked {date:MMM d, h:mm tt}" : "Not checked yet"));
         Text("Storage", model.Snapshot.Remote ? "Server snapshot" : $"Your inventory stays on {MainWindow.ThisComputer}");
-        Text("Total", $"{items.Length} items" + (model.TrustName.Length == 0 ? "" : $" · {model.TrustName}"));
+        Text("Total", ViewParts.Count(items.Length, "item") + (model.TrustName.Length == 0 ? "" : $" · {model.TrustName}"));
     }
 
     private static StackPanel Chip(string content, string color) => ViewParts.Row(
@@ -380,7 +380,7 @@ public sealed partial class BoardView : UserControl
         var count = SelectedItems().Length;
         Get<Border>("SelectionBar").IsVisible = count > 0;
         Text("SelectedCount", $"{count} selected");
-        Get<Button>("FileSelected").Content = $"File {count} Form 1s";
+        Get<Button>("FileSelected").Content = count == 1 ? "File 1 Form 1" : $"File {count} Form 1s";
         Get<Button>("Practice").IsEnabled = count == 1;
     }
 

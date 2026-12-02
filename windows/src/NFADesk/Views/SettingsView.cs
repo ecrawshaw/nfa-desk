@@ -257,7 +257,7 @@ public sealed class SettingsView : UserControl
             });
         }));
         if (templateAnswers.Count > 0)
-            section.Children.Add(ViewParts.Button($"Fill in {templateAnswers.Count} answers read from it", () =>
+            section.Children.Add(ViewParts.Button($"Fill in {ViewParts.Count(templateAnswers.Count, "answer")} read from it", () =>
             {
                 form.ApplyTemplate(templateAnswers);
                 templateAnswers = [];

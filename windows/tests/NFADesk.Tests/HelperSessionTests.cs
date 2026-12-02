@@ -66,4 +66,21 @@ public sealed class HelperSessionTests
         Assert.False(session.Running);
         Assert.False(File.Exists(path));
     }
+
+    [Fact]
+    public async Task FinishesWhenAGrandchildKeepsTheOutputPipeOpen()
+    {
+        using var directory = new TestDirectory();
+        // The helper exits at once, but a child it started (like the browser driver) still holds stdout and stderr.
+        var command = OperatingSystem.IsWindows()
+            ? Platform.Command("cmd.exe", directory.Path, "/d", "/c", "start /b ping -n 30 127.0.0.1 & echo started")
+            : Platform.Command("/bin/sh", directory.Path, "-c", "sleep 30 & echo started");
+        var session = new TestSession();
+        var watch = Stopwatch.StartNew();
+        var completion = session.Start(command);
+        Assert.Equal("started", await session.Ready.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal(0, await completion.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
+        Assert.False(session.Running);
+    }
 }

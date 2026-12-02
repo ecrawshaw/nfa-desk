@@ -96,7 +96,7 @@ internal sealed class SettingsPersonWindow : Window
         if (copy.Length == 0 && person.At("template")?.Text is { Length: > 0 } name)
             content.Children.Add(Note($"Saved template: {name}"));
         if (answers.Count > 0)
-            content.Children.Add(ViewParts.Button($"Fill in {answers.Count} answers read from it", () =>
+            content.Children.Add(ViewParts.Button($"Fill in {ViewParts.Count(answers.Count, "answer")} read from it", () =>
             {
                 person = SettingsTemplate.Apply(person, answers, exists: true);
                 answers = [];

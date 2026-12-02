@@ -31,10 +31,11 @@ public sealed class PlatformTests
         Assert.Equal(windows ? "install.cmd" : "install.sh", installer.ArgumentList[^1]);
         var classic = platform.ClassicHelper(workspace);
         Assert.Equal(windows ? "cmd.exe" : "open", classic.FileName);
-        Assert.Equal(windows ? "/d /c atf.cmd" : Path.Combine(workspace, "atf"),
+        Assert.Equal(windows ? "/d /k atf.cmd" : Path.Combine(workspace, "atf"),
             windows ? classic.Arguments : classic.ArgumentList[^1]);
         Assert.Equal(windows, platform.OpenPath(path).UseShellExecute);
-        Assert.Equal(windows ? $"/select,{path}" : path, platform.RevealPath(path).ArgumentList[^1]);
+        var reveal = platform.RevealPath(path);
+        Assert.Equal(windows ? $"/select,\"{path}\"" : path, windows ? reveal.Arguments : reveal.ArgumentList[^1]);
     }
 
     private static string Helper(Platform platform, string path)

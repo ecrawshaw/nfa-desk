@@ -7,6 +7,9 @@ namespace NFADesk.Views;
 
 internal static class ViewParts
 {
+    /// <summary>"1 item", "2 items".</summary>
+    internal static string Count(int number, string noun) => $"{number:N0} {noun}{(number == 1 ? "" : "s")}";
+
     public static TextBlock Text(string? text, double size = 14, bool strong = false) => new()
     {
         Text = text,
