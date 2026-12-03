@@ -521,6 +521,13 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { Error = ex.Message; }
     }
 
+    [RelayCommand]
+    public void OpenCrashLog()
+    {
+        if (File.Exists(platform.CrashLogPath)) OpenPath(platform.CrashLogPath);
+        else Error = "No crash log yet.";
+    }
+
     private void Open(Func<System.Diagnostics.ProcessStartInfo> info)
     {
         try { Platform.Open(info()); }

@@ -19,6 +19,7 @@ public sealed partial class Platform(bool isWindows, string appData, string loca
     public string RunLogs => IsWindows
         ? Path.Combine(localAppData, "NFA Desk", "Logs")
         : Path.Combine(home, "Library", "Application Support", "NFA Desk", "Runs", "Windows");
+    public string CrashLogPath => Path.Combine(RunLogs, "crash.log");
 
     public string Python(string workspace) => IsWindows
         ? Path.Combine(workspace, ".venv", "Scripts", "python.exe")

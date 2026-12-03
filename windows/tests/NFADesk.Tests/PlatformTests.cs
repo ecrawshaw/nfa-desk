@@ -24,6 +24,7 @@ public sealed class PlatformTests
             : Path.Combine(home, "Library", "Application Support", "NFA Desk Windows", "settings.json"), platform.SettingsPath);
         Assert.Equal(windows ? Path.Combine(local, "NFA Desk", "Logs")
             : Path.Combine(home, "Library", "Application Support", "NFA Desk", "Runs", "Windows"), platform.RunLogs);
+        Assert.Equal(Path.Combine(platform.RunLogs, "crash.log"), platform.CrashLogPath);
         Assert.Equal(Path.Combine(AppContext.BaseDirectory, "Resources", "engine.py"), Platform.Resource("engine"));
         var installer = platform.Install(workspace);
         Assert.Equal(workspace, installer.WorkingDirectory);

@@ -115,7 +115,7 @@ public sealed class FilingReviewTests
     }
 
     [Fact]
-    public void FilingWizardHasNoDefaultButtonAndStartsWithConfirmDisabled()
+    public Task FilingWizardHasNoDefaultButtonAndStartsWithConfirmDisabled() => HeadlessTest.RunAsync(() =>
     {
         using var root = new TestDirectory();
         var platform = new Platform(true, root.Path, root.Path, root.Path);
@@ -125,7 +125,7 @@ public sealed class FilingReviewTests
         var confirm = Assert.Single(buttons, button => Equals(button.Content, "Confirm and open the browser"));
         Assert.False(confirm.IsEnabled);
         Assert.DoesNotContain(buttons, button => button.IsDefault);
-    }
+    }, TestContext.Current.CancellationToken);
 
     private static bool CanConfirm(FilingReview review, bool acknowledged = false) =>
         review.CanConfirm(running: false, hasWorkspace: true, hasActiveRun: false, acknowledged);

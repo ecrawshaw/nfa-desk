@@ -71,6 +71,10 @@ SIGINT for a child process without a console. So the Python scripts get a portab
   real records.
 - Never start a real filing, practice or approvals run (they open eForms). Use the run preview (fake data) and the
   parser tests instead.
+- On macOS, run the optional preset smoke tests with
+  `NFADESK_TEST_HELPER="$PWD/../eforms-form1" ~/.dotnet/dotnet test windows/NFADesk.Windows.sln`.
+  The helper checkout must have the test dependencies in its `.venv`. The tests run `make-fixture.sh` for each
+  case and open only the resulting temporary workspaces.
 
 ## Work rules for agents
 
@@ -87,6 +91,7 @@ win-x64 `NFA Desk.exe` with bundled native libraries and puts the shared `Resour
 `LICENSE-eforms-form1.txt` and `THIRD-PARTY-NOTICES.txt` alongside it in the ZIP.
 The inventory table uses Avalonia's MIT-licensed `Avalonia.Controls.DataGrid` package. The test project
 uses the MIT-licensed Microsoft.NET.Test.Sdk and xUnit Visual Studio adapter to run xUnit with `dotnet test`.
+It also uses MIT-licensed `Avalonia.Headless` for UI regression tests.
 
 On an Apple Silicon Mac, run from Terminal in the signed-in desktop session. From the repo root, set
 `fixture` to the absolute path of a throwaway helper copy prepared as described above.

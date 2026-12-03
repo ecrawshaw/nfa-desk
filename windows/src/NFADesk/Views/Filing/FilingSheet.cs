@@ -146,7 +146,8 @@ internal static class FilingControls
         Named(new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = items,
-            ItemTemplate = new FuncDataTemplate<T>((item, _) => ViewParts.Text(display(item), 14))
+            // The selection box can build this template before there is a selected item.
+            ItemTemplate = new FuncDataTemplate<T>((item, _) => item is null ? null : ViewParts.Text(display(item), 14))
         }, label);
 
     public static DataGrid Table(IEnumerable<object> rows, double height) => new()

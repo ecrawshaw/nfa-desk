@@ -26,6 +26,7 @@
       <MenuItem Header="_Debug">
         <MenuItem Header="Show run logs" Command="{Binding ShowRunLogsCommand}" />
         <MenuItem Header="Open last run log" Command="{Binding OpenLastRunLogCommand}" />
+        <MenuItem Header="Open crash log" Command="{Binding OpenCrashLogCommand}" />
         <Separator />
         <MenuItem Name="PreviewRun" Header="Preview run screen (sample data)" />
         <MenuItem Name="Classic" Header="Classic helper (terminal)…" />
