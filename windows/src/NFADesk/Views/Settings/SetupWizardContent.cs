@@ -94,7 +94,7 @@ public sealed partial class SetupWizardView
         {
             var result = form.Validation.Documents.FirstOrDefault(document => document.Key == key);
             label.Text = result is null ? "Choose a file to check it" :
-                $"{(result.Level == "ok" ? "Valid" : result.Level == "missing" ? "Missing" : "Problem")} · {result.Detail}";
+                $"{(result.Level == "ok" ? "Valid" : result.Level == "missing" ? "Missing" : result.Level == "warn" ? "Check" : "Problem")} · {result.Detail}";
             label.Foreground = result?.Level == "ok" ? Brushes.SeaGreen : result is null ? null : Brushes.DarkOrange;
         }
         updateEligibility?.Invoke();

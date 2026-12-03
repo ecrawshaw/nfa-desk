@@ -336,7 +336,7 @@ struct SetupWizardView: View {
     }
     @ViewBuilder private func documentStatus(_ key: String) -> some View {
         if let status = form.validation.documents.first(where: { $0.key == key }) {
-            Label(status.level == "ok" ? "Valid · \(status.detail)" : "\(status.level == "missing" ? "Missing" : "Problem") · \(status.detail)",
+            Label(status.level == "ok" ? "Valid · \(status.detail)" : "\(status.level == "missing" ? "Missing" : status.level == "warn" ? "Check" : "Problem") · \(status.detail)",
                   systemImage: status.level == "ok" ? "checkmark.circle.fill" : "exclamationmark.circle")
                 .font(.caption).foregroundStyle(status.level == "ok" ? Color.green : Color.orange)
         } else { Text("Choose a file to check it").font(.caption).foregroundStyle(.secondary) }
@@ -555,7 +555,7 @@ struct SetupWizardView: View {
             working = true
             let valid = await form.validate(model)
             if !stepErrors.isEmpty { working = false; return }
-            if step == .documents && form.validation.documents.contains(where: { $0.level != "ok" }) {
+            if step == .documents && form.validation.documents.contains(where: { $0.level != "ok" && $0.level != "warn" }) {
                 localError = "Resolve the document problems before continuing."; working = false; return
             }
             if step == .eligibility && !eligibilityComplete { localError = "Answer every question No before continuing. A Yes answer stops the helper."; working = false; return }

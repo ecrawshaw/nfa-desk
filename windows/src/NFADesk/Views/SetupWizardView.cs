@@ -367,7 +367,7 @@ public sealed partial class SetupWizardView : UserControl
         {
             var valid = await form.ValidateAsync(model);
             if (!Current || form.Error is not null || form.Validation.Errors.Any(message => Target(message) == step)) return false;
-            if (step == SetupStep.Documents && form.Validation.Documents.Any(document => document.Level != "ok"))
+            if (step == SetupStep.Documents && form.Validation.Documents.Any(document => document.Level is not ("ok" or "warn")))
                 localError = "Resolve the document problems before continuing.";
             if (step == SetupStep.Eligibility && !form.EligibilityComplete)
                 localError = "Answer every question No before continuing. A Yes answer stops the helper.";
