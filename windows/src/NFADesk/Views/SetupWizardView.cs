@@ -18,6 +18,7 @@ public sealed partial class SetupWizardView : UserControl
     private readonly string? workspace;
     private readonly SettingsForm form = new();
     private readonly SettingsFields fields;
+    private readonly CleoCopyRows cleoCopies;
     private readonly HashSet<SetupStep> attempted = [];
     private readonly Dictionary<string, SelectableTextBlock> documentStatus = [];
     private readonly ScrollViewer scroll = new();
@@ -31,6 +32,7 @@ public sealed partial class SetupWizardView : UserControl
     private SetupStep? renderedStep;
     private Action? updateEligibility;
     private Control? defaults;
+    private StackPanel? documentCleoRow;
     private int selectedPerson;
     private bool attached;
     private bool working;
@@ -61,6 +63,7 @@ public sealed partial class SetupWizardView : UserControl
         this.model = model;
         workspace = model.Workspace;
         fields = new(this, model, message => { localError = message; UpdateStatus(); });
+        cleoCopies = new(model, fields, EditCleoCopyAsync, UpdateDocumentCleoRow);
         later = ViewParts.Button("Finish later", model.DeferSetup);
 
         var header = Trailing(ViewParts.Row(ViewParts.Text("NFA Desk", 16, true), Note("Set up your workspace")),
@@ -149,6 +152,7 @@ public sealed partial class SetupWizardView : UserControl
         localError = form.Error = null;
         Render();
         if (Step == SetupStep.Check) _ = CheckSetupAsync();
+        if (Step == SetupStep.Documents) _ = ReloadDocumentCleoAsync();
     }
 
     private bool CanVisit(SetupStep destination) => destination switch
@@ -205,6 +209,24 @@ public sealed partial class SetupWizardView : UserControl
             if (Current) Render();
         }
         if (Current && Step == SetupStep.Check) await CheckSetupAsync();
+        if (Current && Step == SetupStep.Documents && form.Loaded) await ReloadDocumentCleoAsync();
+    }
+
+    private async Task ReloadDocumentCleoAsync()
+    {
+        var reload = cleoCopies.ReloadAsync();
+        UpdateDocumentCleoRow();
+        await reload;
+        UpdateDocumentCleoRow();
+    }
+
+    private async Task EditCleoCopyAsync(Func<Task> edit)
+    {
+        if (!Current || Locked || Step != SetupStep.Documents) return;
+        working = true;
+        UpdateStatus();
+        try { await edit(); }
+        finally { working = false; UpdateStatus(); }
     }
 
     private void OnEdited()

@@ -48,6 +48,7 @@ public sealed partial class SetupWizardView
         footer.Children.Add(Trailing((Control?)back ?? new Panel(), workingIndicator, advance));
 
         documentStatus.Clear();
+        documentCleoRow = null;
         defaults = null;
         updateEligibility = null;
         scroll.Content = Step >= SetupStep.Disclaimer && !form.Loaded
@@ -267,11 +268,16 @@ public sealed partial class SetupWizardView
         var index = PersonIndex;
         var panel = Stack();
         if (form.IsTrust || form.NewTemplate.Length > 0) panel.Children.Add(PersonPicker());
-        panel.Children.Add(Note("Make each 5320.23 once in eForms with serial TEMPLATE and caliber 00. Choose the signed ATF copy. Each person uses the CLEO where they live."));
+        panel.Children.Add(Note("Make each 5320.23 once in eForms with serial TEMPLATE and caliber 00. Choose the signed ATF copy. You can also add the optional CLEO copy. Each person uses the CLEO where they live."));
         if (form.Options.GeneratorUrl.Length > 0)
             panel.Children.Add(fields.Link("Create a 5320.23 template", form.Options.GeneratorUrl));
         var person = Group(PersonName(index));
-        if (form.IsTrust || index == 0) person.Children.Add(TemplateRow(index));
+        if (form.IsTrust || index == 0)
+        {
+            documentCleoRow = Stack();
+            person.Children.AddRange([TemplateRow(index), documentCleoRow]);
+            UpdateDocumentCleoRow();
+        }
         var prefix = index == 0 ? "files" : $"responsible_persons.{index}";
         person.Children.AddRange([DocumentRow("Passport-style photo", $"{prefix}.photo", "jpg", "jpeg", "png"),
             DocumentRow("Fingerprint card (.eft)", $"{prefix}.eft", "eft")]);
@@ -280,6 +286,32 @@ public sealed partial class SetupWizardView
         panel.Children.Add(Group("Supporting documents · optional", fields.SupportingDocuments(form)));
         if (templateNote is not null) panel.Children.Add(Note(templateNote));
         return panel;
+    }
+
+    private void UpdateDocumentCleoRow()
+    {
+        if (!Current || documentCleoRow is not { } panel) return;
+        panel.Children.Clear();
+        var index = PersonIndex;
+        var person = cleoCopies.People.FirstOrDefault(copy => copy.Person == index + 1);
+        const string title = "5320.23 CLEO copy · optional";
+        if (form.IsTrust || person is not null)
+        {
+            var note = CleoCopyRows.SetupNote(form.Exists, form.HasSavedAtfTemplate(index, workspace));
+            if (note is not null)
+            {
+                panel.Children.AddRange([ViewParts.Text(title), Note(note)]);
+                return;
+            }
+            if (person is not null) panel.Children.Add(cleoCopies.Row(person, title));
+            else
+            {
+                panel.Children.Add(ViewParts.Text(title));
+                if (cleoCopies.Loading) panel.Children.Add(Note("Reading CLEO copies…"));
+                else if (cleoCopies.LoadError is null) panel.Children.Add(Note("Continue setup to save this person before adding a CLEO copy."));
+            }
+        }
+        cleoCopies.AddFeedback(panel, index + 1);
     }
 
     private Control Eligibility()

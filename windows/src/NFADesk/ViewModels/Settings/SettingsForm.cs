@@ -67,6 +67,18 @@ internal sealed class SettingsForm
 
     public static string CopyKey(int index) => (index + 1).ToString(CultureInfo.InvariantCulture);
 
+    internal bool HasSavedAtfTemplate(int index, string? workspace)
+    {
+        if (workspace is null) return false;
+        if (index == 0)
+            return TemplateExists && NewTemplate.Length == 0 && File.Exists(Path.Combine(workspace, "forms", "5320.23.pdf"));
+
+        var key = $"responsible_persons.{index}.template";
+        var saved = baseline.At(key)?.Text;
+        return !string.IsNullOrWhiteSpace(saved) && saved == Text(key) && !Copies.ContainsKey(CopyKey(index)) &&
+            File.Exists(Path.Combine(workspace, "forms", saved));
+    }
+
     public void SetPerson(int index, JSONValue person, string copy)
     {
         if (index > 0 && People.Count == 0)

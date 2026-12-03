@@ -7,10 +7,10 @@ namespace NFADesk.Tests;
 
 public sealed class SettingsFormTests
 {
-    private static SettingsForm Form(string json, bool exists = true, string applicant = "trust")
+    private static SettingsForm Form(string json, bool exists = true, string applicant = "trust", bool template = false)
     {
         var form = new SettingsForm();
-        form.Install(new SettingsPayload(exists, JsonSerializer.Deserialize<JSONValue>(json), false, applicant,
+        form.Install(new SettingsPayload(exists, JsonSerializer.Deserialize<JSONValue>(json), template, applicant,
             new SettingsOptions
             {
                 DefaultDescription = "Example description",
@@ -74,6 +74,41 @@ public sealed class SettingsFormTests
         Assert.Equal("fourth.pdf", form.Copies["3"]);
         Assert.False(form.Copies.ContainsKey("4"));
         Assert.Empty(form.Person(0).Properties);
+    }
+
+    [Fact]
+    public void CleoRequiresTheSavedAtfFileForEachPerson()
+    {
+        using var root = new TestDirectory();
+        Directory.CreateDirectory(root.Join("forms"));
+        var form = Form("""{"responsible_persons":[{},{"template":"second.pdf"}]}""", template: true);
+        Assert.False(form.HasSavedAtfTemplate(0, root.Path));
+        Assert.False(form.HasSavedAtfTemplate(1, root.Path));
+
+        File.WriteAllText(root.Join("forms", "5320.23.pdf"), "");
+        File.WriteAllText(root.Join("forms", "second.pdf"), "");
+        Assert.True(form.HasSavedAtfTemplate(0, root.Path));
+        Assert.True(form.HasSavedAtfTemplate(1, root.Path));
+
+        form.SelectTemplate(0, "replacement.pdf");
+        form.SelectTemplate(1, "replacement-second.pdf");
+        Assert.False(form.HasSavedAtfTemplate(0, root.Path));
+        Assert.False(form.HasSavedAtfTemplate(1, root.Path));
+    }
+
+    [Fact]
+    public void CleoCannotUseTheSavedPersonNumberAfterAnUnsavedRemoval()
+    {
+        using var root = new TestDirectory();
+        Directory.CreateDirectory(root.Join("forms"));
+        File.WriteAllText(root.Join("forms", "second.pdf"), "");
+        File.WriteAllText(root.Join("forms", "third.pdf"), "");
+        var form = Form("""{"responsible_persons":[{},{"template":"second.pdf"},{"template":"third.pdf"}]}""");
+        Assert.True(form.HasSavedAtfTemplate(1, root.Path));
+        Assert.True(form.HasSavedAtfTemplate(2, root.Path));
+
+        form.RemovePerson(1);
+        Assert.False(form.HasSavedAtfTemplate(1, root.Path));
     }
 
     [Fact]

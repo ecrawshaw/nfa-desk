@@ -18,6 +18,7 @@ public sealed class SettingsView : UserControl
     private readonly MainViewModel model;
     private readonly SettingsForm form = new();
     private readonly SettingsFields fields;
+    private readonly CleoCopyRows cleoCopies;
     private readonly TextBlock edited = Note("Edited");
     private readonly StackPanel status = Stack();
     private readonly ScrollViewer scroll = new();
@@ -28,9 +29,6 @@ public sealed class SettingsView : UserControl
     private bool allowClose;
     private bool restoringSection;
     private Dictionary<string, JSONValue> templateAnswers = [];
-    private CleoPerson[] cleoPeople = [];
-    private string? cleoWarning;
-    private string? cleoError;
     private StackPanel? cleoRows;
     private Section currentSection;
 
@@ -39,6 +37,7 @@ public sealed class SettingsView : UserControl
         this.model = model;
         currentSection = model.Section;
         fields = new(this, model, message => { form.Error = message; UpdateStatus(); });
+        cleoCopies = new(model, fields, WhileBusyAsync, UpdateCleoRows);
         form.Edited += UpdateStatus;
         save = AsyncButton("Save", SaveAsync, accent: true);
         var close = AsyncButton("Close", CloseAsync);
@@ -147,7 +146,7 @@ public sealed class SettingsView : UserControl
         if (form.Error is null)
         {
             templateAnswers = [];
-            cleoWarning = cleoError = null;
+            cleoCopies.ClearFeedback();
             await ReloadCleoAsync();
         }
         Rebuild();
@@ -336,18 +335,9 @@ public sealed class SettingsView : UserControl
         Rebuild();
     }
 
-    private sealed record CleoPerson(int Person, string Who, bool Set);
-    private sealed record CleoPeople(CleoPerson[] People);
-    private sealed record CleoSaved(string Warning);
-
     private async Task ReloadCleoAsync()
     {
-        if (form.Exists && form.IsTrust)
-        {
-            try { cleoPeople = (await model.EngineAsync<CleoPeople>("cleo_copies")).People; }
-            catch { cleoPeople = []; }
-        }
-        else cleoPeople = [];
+        if (form.Exists && form.IsTrust) await cleoCopies.ReloadAsync();
         UpdateCleoRows();
     }
 
@@ -355,34 +345,7 @@ public sealed class SettingsView : UserControl
     {
         if (cleoRows is null) return;
         cleoRows.Children.Clear();
-        foreach (var person in cleoPeople)
-        {
-            var state = Note(person.Set ? "Set" : "Not set");
-            if (person.Set) state.Foreground = Brushes.SeaGreen;
-            var choose = AsyncButton(person.Set ? "Replace…" : "Choose…", async () =>
-            {
-                const string prompt = "The CLEO copy of the same signed 5320.23 (its footer says \"CLEO Copy\")";
-                if (await fields.PickFileAsync(["pdf"], prompt) is { } path)
-                    await UpdateCleoAsync(person.Person, path);
-            });
-            var name = ViewParts.Text(person.Who);
-            cleoRows.Children.Add(person.Set
-                ? Trailing(name, state, choose, AsyncButton("Remove", () => UpdateCleoAsync(person.Person, null)))
-                : Trailing(name, state, choose));
-        }
-        if (cleoWarning is { Length: > 0 }) cleoRows.Children.Add(Selectable(cleoWarning, Brushes.DarkOrange));
-        if (cleoError is not null) cleoRows.Children.Add(Selectable(cleoError, Brushes.IndianRed));
+        foreach (var person in cleoCopies.People) cleoRows.Children.Add(cleoCopies.Row(person, person.Who));
+        cleoCopies.AddFeedback(cleoRows);
     }
-
-    private Task UpdateCleoAsync(int person, string? path) => WhileBusyAsync(async () =>
-    {
-        cleoError = cleoWarning = null;
-        try
-        {
-            if (path is null) await model.EngineAsync<JSONValue>("cleo_copy_remove", new { person });
-            else cleoWarning = (await model.EngineAsync<CleoSaved>("cleo_copy_set", new { person, path })).Warning;
-        }
-        catch (Exception ex) { cleoError = ex.Message; }
-        await ReloadCleoAsync();
-    });
 }
