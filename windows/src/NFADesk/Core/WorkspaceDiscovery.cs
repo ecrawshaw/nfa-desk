@@ -14,14 +14,18 @@ public static class WorkspaceDiscovery
         foreach (var candidate in new[] { environmentOverride, saved })
             if (IsWorkspace(candidate, platform)) return Path.GetFullPath(candidate!);
 
+        return Nearby(executableDirectory, platform).FirstOrDefault();
+    }
+
+    internal static IEnumerable<string> Nearby(string executableDirectory, Platform platform)
+    {
         // The build output adds several directory levels below the checkout.
         for (var directory = new DirectoryInfo(executableDirectory); directory is not null; directory = directory.Parent)
         {
-            if (IsWorkspace(directory.FullName, platform)) return directory.FullName;
+            if (IsWorkspace(directory.FullName, platform)) yield return directory.FullName;
             var sibling = Path.Combine(directory.FullName, "eforms-form1");
-            if (IsWorkspace(sibling, platform)) return sibling;
+            if (IsWorkspace(sibling, platform)) yield return sibling;
         }
-        return null;
     }
 }
 

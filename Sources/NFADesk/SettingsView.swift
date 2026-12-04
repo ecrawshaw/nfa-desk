@@ -24,6 +24,7 @@ struct SettingsView: View {
                 Text("Settings").font(.system(size: 30, weight: .bold))
                 if form.dirty { Text("Edited").foregroundStyle(.secondary) }
                 Spacer()
+                Button("Open data folder") { model.openDataFolder() }
                 Button("Close") {
                     if form.dirty { pendingClose = true; discard = true } else { dismiss() }
                 }

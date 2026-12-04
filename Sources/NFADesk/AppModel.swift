@@ -138,6 +138,8 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
     let gui = GuiSession()
     private var refreshTask: Task<Void, Never>?
     private var refreshGeneration = UUID()
+    private(set) var managedFolder: URL?
+    @Published var migrationNotice: String?
 
     override init() {
         super.init()
@@ -152,31 +154,33 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
             if let path = old.string(forKey: "workspace") { UserDefaults.standard.set(path, forKey: "workspace") }
             classicTerminal = old.bool(forKey: "classicTerminal")
         }
-        if let saved = UserDefaults.standard.string(forKey: "workspace"), Self.isWorkspace(URL(fileURLWithPath: saved)) {
-            workspace = URL(fileURLWithPath: saved)
-        } else {
-            var candidate = Bundle.main.bundleURL.deletingLastPathComponent()
-            for _ in 0..<6 {
-                if Self.isWorkspace(candidate) { workspace = candidate; break }
-                // NFA Desk checked out next to the helper (e.g. ~/Projects/nfa-desk and ~/Projects/eforms-form1).
-                let sibling = candidate.appendingPathComponent("eforms-form1")
-                if Self.isWorkspace(sibling) { workspace = sibling; break }
-                candidate.deleteLastPathComponent()
-            }
+        let saved = UserDefaults.standard.string(forKey: "workspace")
+        let directory = Bundle.main.bundleURL.deletingLastPathComponent()
+        let bundled = Bundle.main.resourceURL.map {
+            ManagedHelper(bundle: $0.appendingPathComponent("helper", isDirectory: true), folder: ManagedHelper.userFolder)
         }
-        if let override = ProcessInfo.processInfo.environment["EFORMS_WORKSPACE"], Self.isWorkspace(URL(fileURLWithPath: override)) {
-            workspace = URL(fileURLWithPath: override)
+        if let bundled, bundled.isBundled {
+            managedFolder = bundled.folder
+            do {
+                let old = try bundled.prepare {
+                    let previous = saved.map { [URL(fileURLWithPath: $0)] } ?? []
+                    return previous + WorkspaceDiscovery.nearby(directory).filter(WorkspaceDiscovery.isWorkspace)
+                }
+                workspace = bundled.folder
+                if let old {
+                    migrationNotice = "Your records were copied from \(old.path). From now on NFA Desk uses its own copy (Settings → Open data folder), so don't file from that folder's menu any more. Keep it as a backup: your photo, fingerprint or trust PDF may still be there."
+                }
+            } catch {
+                self.error = "Could not prepare the bundled helper: \(error.localizedDescription)"
+            }
+        } else {
+            workspace = WorkspaceDiscovery.find(override: ProcessInfo.processInfo.environment["EFORMS_WORKSPACE"],
+                                                saved: saved, directory: directory)
         }
         restoreSetupDraft()
         showSetupWizard = workspace == nil || !ready
         if workspace == nil { setupDraft.step = .helper }
         else if !ready { setupDraft.step = .install }
-    }
-
-    static func isWorkspace(_ url: URL) -> Bool {
-        ["src/ui.py", "src/atf.py", "install.sh", "requirements.txt"].allSatisfy {
-            FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path)
-        }
     }
 
     var ready: Bool {
@@ -202,7 +206,7 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard Self.isWorkspace(url) else {
+        guard WorkspaceDiscovery.isWorkspace(url) else {
             error = "That folder doesn't contain eforms-form1. Choose the project folder containing src/ui.py."
             return
         }
@@ -218,6 +222,10 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
         overview = nil
         refresh()
         loadOverview()
+    }
+
+    func openDataFolder() {
+        if let folder = managedFolder ?? workspace { NSWorkspace.shared.open(folder) }
     }
 
     func refresh() {

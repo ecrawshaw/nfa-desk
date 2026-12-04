@@ -24,6 +24,8 @@
         <MenuItem Name="RefreshInventory" Header="Refresh Inventory" Command="{Binding RefreshCommand}" InputGesture="Ctrl+R" />
       </MenuItem>
       <MenuItem Header="_Debug">
+        <MenuItem Name="UseAnotherHelper" Header="Use another helper folder…" Command="{Binding ChooseWorkspaceCommand}" />
+        <Separator />
         <MenuItem Header="Show run logs" Command="{Binding ShowRunLogsCommand}" />
         <MenuItem Header="Open last run log" Command="{Binding OpenLastRunLogCommand}" />
         <MenuItem Header="Open crash log" Command="{Binding OpenCrashLogCommand}" />

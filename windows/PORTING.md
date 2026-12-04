@@ -14,7 +14,7 @@ windows/
     ViewModels/           CommunityToolkit.Mvvm view models
     Views/                .axaml views
   tests/NFADesk.Tests/    xUnit tests (port of ../Tests/NFADeskTests plus new ones)
-  build.ps1 / build.sh    publish win-x64 (self-contained, single file) and zip to ../dist/NFA-Desk-Windows.zip
+  build.sh                publish win-x64 (self-contained, single file) and zip to ../dist/NFA-Desk-Windows.zip
 ```
 
 - Shared Python: `../Resources/*.py` is the one copy. The csproj links those files into the output folder
@@ -36,7 +36,26 @@ Everything platform-specific goes behind one small class (`Core/Platform.cs`):
 | Open file / folder | `explorer` / `Process.Start(UseShellExecute)` | `open` |
 | Reveal file | `explorer /select,<path>` | `open -R` |
 | Settings store | `%APPDATA%\NFA Desk\settings.json` | `~/Library/Application Support/NFA Desk Windows/settings.json` |
+| Managed helper | `%LOCALAPPDATA%\NFA Desk\helper` | `~/Library/Application Support/NFA Desk/helper` |
 | Run logs | `%LOCALAPPDATA%\NFA Desk\Logs` | same place the Mac app's RunLog uses, under a `Windows` subfolder |
+
+## Bundled helper and workspace
+
+`build.sh` ships `helper/` alongside `NFA Desk.exe`. It uses `git archive` from `../eforms-form1` at `presets`
+by default. `EFORMS_HELPER` and `EFORMS_HELPER_REF` can override the source. The archive excludes tests, docs,
+personal folders and environments. `helper/.nfa-desk-bundle` identifies a packaged helper and records
+`helperCommit` and `appVersion`.
+
+The app uses the managed copy as its workspace. Startup syncs changed bundles and repairs missing code files.
+`.nfa-desk-manifest` records owned files, `.nfa-desk-managed` disables the helper's updater, and a pending manifest
+allows interrupted syncs to resume. Sync preserves existing records, browser data, the virtual environment and
+other unowned files. It refuses paths that escape the folder or collide with unowned files.
+
+If the managed workspace has no `data/trust.yaml`, the app looks for it in the previously selected workspace and
+then in nearby helper folders. Migration copies missing files from `data/`, `forms/`, `out/` and `.browser-profile/`
+and keeps the original workspace. **Open data folder** in Settings opens the managed copy. Unbundled development
+builds still honor `EFORMS_WORKSPACE`, the saved folder and nearby discovery. **Debug → Use another helper folder…**
+opens the old picker and switches the current session of a packaged build.
 
 ## Stopping a run (the one protocol change)
 
@@ -60,15 +79,14 @@ SIGINT for a child process without a console. So the Python scripts get a portab
   short delay, and re-filing needs its own acknowledgement (`FilingConfirmation` in `FilingWizard.swift`).
 - An interrupted run is never shown as a filed application (`Models.swift`).
 - The app can't close while a browser run is active (`AppDelegate.canClose`): same dialogs and wording.
-- Engine writes go through `engine.py` only; the C# code never edits helper files (`data/`, `config/`) itself.
+- Engine writes go through `engine.py`. Startup manages packaged helper code and copies existing records during migration.
 
 ## Testing
 
 - `~/.dotnet/dotnet test windows/NFADesk.Windows.sln` must pass. Port every Swift test in `../Tests/NFADeskTests`.
-- UI smoke runs use a throwaway helper copy: copy `../../eforms-form1` without `data/`, `out/`, `.venv` and personal
-  files, symlink its `.venv`, and create made-up records with the helper's own test fixtures. Launch with
-  `EFORMS_WORKSPACE=<copy>`. **Never point the app at the real `../../eforms-form1` while testing**: its `data/` holds
-  real records.
+- UI smoke runs use a throwaway Git archive with made-up records from the helper's test fixtures and a symlink to
+  its `.venv`. Launch an unbundled development build with `EFORMS_WORKSPACE=<copy>`. Keep the live helper checkout
+  out of test workspaces and migration sources.
 - Never start a real filing, practice or approvals run (they open eForms). Use the run preview (fake data) and the
   parser tests instead.
 - On macOS, run the optional preset smoke tests with
@@ -87,7 +105,7 @@ SIGINT for a child process without a console. So the Python scripts get a portab
 ## Phase 1 build and smoke run
 
 Build the Windows archive from the repository root with `windows/build.sh`. It publishes a self-contained
-win-x64 `NFA Desk.exe` with bundled native libraries and puts the shared `Resources/*.py`,
+win-x64 `NFA Desk.exe` with bundled native libraries and puts `helper/`, the shared `Resources/*.py`,
 `LICENSE-eforms-form1.txt` and `THIRD-PARTY-NOTICES.txt` alongside it in the ZIP.
 The inventory table uses Avalonia's MIT-licensed `Avalonia.Controls.DataGrid` package. The test project
 uses the MIT-licensed Microsoft.NET.Test.Sdk and xUnit Visual Studio adapter to run xUnit with `dotnet test`.

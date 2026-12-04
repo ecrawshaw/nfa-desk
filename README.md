@@ -21,23 +21,23 @@ The app never asks for them and never fills in SSNs.
   keep the model names or use N/A), or an SBR, SBS or AOW.
 - **Approvals, CLEO packets, Presets and Documents** pages, plus Settings (trust, responsible persons, CLEO,
   backups, updates) and Open on my phone.
-- **Debug menu:** the classic helper in a terminal, and a preview of the run screen with made-up data.
+- **Debug menu** has the classic helper in a terminal, a preview of the run screen with made-up data, and
+  **Use another helper folder…** for the current session of a bundled build.
 
 ## Setup
 
-1. Get [eforms-form1](https://github.com/SK360/eforms-form1) (a Git checkout or a downloaded ZIP). It needs the
-   preset and per-item model support on the `presets` branch of
-   [ecrawshaw/eforms-form1](https://github.com/ecrawshaw/eforms-form1/tree/presets).
-2. Build and open NFA Desk (below). It finds the helper folder next to it, or you can choose it; the choice is
-   remembered. If the app was installed under its old name, "eForms Form 1", the saved folder carries over.
-3. Click **Install Dependencies** the first time: the helper's installer runs in the app.
+Open NFA Desk and click **Install Dependencies** on first launch. The bundled helper installs Python and Chromium
+for use from your workspace. **Open data folder** in Settings opens `~/Library/Application Support/NFA Desk/helper`.
+App updates refresh the helper code and preserve your records and Python environment.
 
-NFA Desk doesn't bundle Python, Chromium, the filing engine or any records. It uses the helper folder's `.venv`,
-records, saved documents and browser profile, so keep that folder in place.
+If NFA Desk finds records in your previously selected or nearby eforms-form1 folder, it copies them into the
+managed workspace on first use and keeps the original folder as a backup.
 
 ## Build
 
-Requires Xcode or the Xcode command-line tools, with Swift 6 or later:
+Requires Xcode or the Xcode command-line tools with Swift 6 or later, and a checkout of
+[ecrawshaw/eforms-form1](https://github.com/ecrawshaw/eforms-form1/tree/presets). The build archives `presets`
+from `../eforms-form1` by default. Set `EFORMS_HELPER` or `EFORMS_HELPER_REF` to change the source.
 
 ```sh
 bash build-app.sh
@@ -46,7 +46,7 @@ bash build-app.sh
 This downloads the pinned SwiftTerm dependency, builds for this Mac's architecture, makes the icon, signs the app
 ad hoc, and writes `dist/NFA Desk.app` and `dist/NFA-Desk-Mac.zip`. To use it on other Macs, sign it with your own
 Developer ID and notarize it. App Sandbox is off on purpose, so the helper can run Python and Chromium and use the
-folder you chose.
+workspace.
 
 ## Tests
 
@@ -55,12 +55,12 @@ swift test --build-system native --disable-sandbox --cache-path .cache --config-
 <eforms-form1>/.venv/bin/python -m pytest -q Tests
 ```
 
-The Python tests cover the app's helper scripts (`Resources/*.py`). Most of them run against an eforms-form1
-checkout: `$EFORMS_HELPER`, or `../eforms-form1` next to this repo. Without one, only the standalone tests run. They
-use the helper's own test sandbox: temporary folders with made-up records, never your real `data/`.
+The Python tests cover the app's helper scripts (`Resources/*.py`) using the helper's test sandbox and made-up
+records. Set `EFORMS_HELPER` to a temporary Git archive with `tests/` included to keep the suite away from the
+live checkout's records. The suite looks for `../eforms-form1` when the environment variable is unset.
 
-To try the UI on a copy of the helper, launch `Contents/MacOS/NFADesk` with `EFORMS_WORKSPACE` set to that copy.
-The override isn't saved.
+For unbundled development runs, set `EFORMS_WORKSPACE` to a temporary helper workspace. In the packaged app,
+choose **Debug → Use another helper folder…** to switch workspaces for the current session.
 
 ## Credits
 

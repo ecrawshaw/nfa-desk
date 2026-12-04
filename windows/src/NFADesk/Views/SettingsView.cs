@@ -43,7 +43,7 @@ public sealed class SettingsView : UserControl
         var close = AsyncButton("Close", CloseAsync);
         close.IsCancel = true;
         var header = Trailing(ViewParts.Row(ViewParts.Text("Settings", 30, true), edited),
-            close, progress, AsyncButton("Revert", RevertAsync), save);
+            ViewParts.Button("Open data folder", model.OpenDataFolder), close, progress, AsyncButton("Revert", RevertAsync), save);
         edited.VerticalAlignment = VerticalAlignment.Center;
         var top = Stack(header, new ScrollViewer { Content = status, MaxHeight = 160 });
         top.Margin = new Thickness(0, 0, 0, 12);

@@ -11,6 +11,7 @@ chmod -R u+w "$app"
 cp "$bin_dir/NFADesk" "$app/Contents/MacOS/NFADesk"
 cp Info.plist "$app/Contents/Info.plist"
 cp Resources/snapshot.py Resources/session.py Resources/gui_bridge.py Resources/engine.py Resources/filing.py "$app/Contents/Resources/"
+bash tools/bundle-helper.sh "$app/Contents/Resources/helper" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
 cp LICENSE-eforms-form1.txt "$app/Contents/Resources/LICENSE-eforms-form1.txt"
 cp .build/checkouts/SwiftTerm/LICENSE "$app/Contents/Resources/LICENSE-SwiftTerm.txt"
 for bundle in "$bin_dir/"*.bundle; do

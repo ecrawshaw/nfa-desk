@@ -64,7 +64,12 @@ public sealed partial class MainWindow : Window
             model.OpenSetup(step);
         };
         Button("ForceQuit").Click += async (_, _) => await OfferForceQuitAsync();
-        Opened += async (_, _) => await Task.WhenAll(model.RefreshAsync(), model.LoadOverviewAsync());
+        Opened += async (_, _) =>
+        {
+            if (model.MigrationNotice is { } message)
+                await ViewParts.ConfirmAsync(this, "Records copied", message, "OK");
+            await Task.WhenAll(model.RefreshAsync(), model.LoadOverviewAsync());
+        };
         Activated += (_, _) =>
         {
             if (!model.CanSetUp) return;
@@ -251,7 +256,9 @@ public sealed partial class MainWindow : Window
 
         var canUse = model.CanUseWorkspace;
         foreach (var item in new[] { "Add", "Check", "FileQueued", "Settings" }) Menu(item).IsEnabled = canUse;
-        Menu("ChooseProject").IsEnabled = model.CanSetUp;
+        Menu("ChooseProject").IsVisible = model.ManagedFolder is null;
+        Menu("ChooseProject").IsEnabled = model.ManagedFolder is null && model.CanSetUp;
+        Menu("UseAnotherHelper").IsEnabled = model.CanSetUp;
         Menu("ShowProject").IsEnabled = model.Workspace is not null;
         Menu("RefreshInventory").IsEnabled = canUse && !model.Loading;
         Menu("SetUp").IsEnabled = model.CanSetUp;

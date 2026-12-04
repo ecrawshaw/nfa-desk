@@ -105,7 +105,7 @@ public sealed partial class SetupWizardView
 
     private string Subtitle() => Step switch
     {
-        SetupStep.Helper => "Connect the folder that fills your forms in eForms.",
+        SetupStep.Helper => model.ManagedFolder is null ? "Connect the folder that fills your forms in eForms." : "NFA Desk includes the eforms-form1 helper.",
         SetupStep.Install => "A private Python environment and browser for your helper.",
         SetupStep.Disclaimer => "Please read this before preparing an application.",
         SetupStep.WhoFiles => "File for your trust or in your own name.",
@@ -140,11 +140,13 @@ public sealed partial class SetupWizardView
 
     private Control Helper()
     {
-        var panel = Stack(Group("Get the eforms-form1 folder",
-            Note("Download the helper, extract the folder, then choose it here. Already have it? Choose its current location."),
-            ViewParts.Row(fields.Link("Download eforms-form1", MainViewModel.HelperDownloadUrl.AbsoluteUri),
-                new Button { Content = "Choose eforms-form1 folder…", Command = model.ChooseWorkspaceCommand }),
-            Note("NFA Desk needs the helper’s preset support. For now, use the presets branch of ecrawshaw/eforms-form1.")));
+        var panel = Stack();
+        if (model.ManagedFolder is null)
+            panel.Children.Add(Group("Get the eforms-form1 folder",
+                Note("Download the helper, extract the folder, then choose it here. Already have it? Choose its current location."),
+                ViewParts.Row(fields.Link("Download eforms-form1", MainViewModel.HelperDownloadUrl.AbsoluteUri),
+                    new Button { Content = "Choose eforms-form1 folder…", Command = model.ChooseWorkspaceCommand }),
+                Note("NFA Desk needs the helper’s preset support. For now, use the presets branch of ecrawshaw/eforms-form1.")));
         if (workspace is not null) panel.Children.Add(Selectable(workspace, Brushes.SeaGreen));
         panel.Children.Add(Note(Privacy));
         return panel;

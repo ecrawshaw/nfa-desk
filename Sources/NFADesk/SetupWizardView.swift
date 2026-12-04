@@ -160,7 +160,7 @@ struct SetupWizardView: View {
 
     private var subtitle: String {
         switch step {
-        case .helper: "Connect the folder that fills your forms in eForms."
+        case .helper: model.managedFolder == nil ? "Connect the folder that fills your forms in eForms." : "NFA Desk includes the eforms-form1 helper."
         case .install: "A private Python environment and browser for your helper."
         case .disclaimer: "Please read this before preparing an application."
         case .whoFiles: "File for your trust or in your own name."
@@ -255,16 +255,18 @@ struct SetupWizardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Image(systemName: "folder").font(.system(size: 36, weight: .light)).foregroundStyle(Color.accentColor).padding(.top, 14)
-                GroupBox {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text("Get the eforms-form1 folder").font(.headline)
-                        Text("Download the helper, extract the folder, then choose it here. Already have it? Choose its current location.").foregroundStyle(.secondary)
-                        HStack {
-                            Link("Download eforms-form1", destination: AppModel.helperDownloadURL).buttonStyle(.borderedProminent)
-                            Button("Choose eforms-form1 folder…") { model.chooseWorkspace() }
-                        }
-                        Text("NFA Desk needs the helper’s preset support. For now, use the presets branch of ecrawshaw/eforms-form1.").font(.callout).foregroundStyle(.secondary)
-                    }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                if model.managedFolder == nil {
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text("Get the eforms-form1 folder").font(.headline)
+                            Text("Download the helper, extract the folder, then choose it here. Already have it? Choose its current location.").foregroundStyle(.secondary)
+                            HStack {
+                                Link("Download eforms-form1", destination: AppModel.helperDownloadURL).buttonStyle(.borderedProminent)
+                                Button("Choose eforms-form1 folder…") { model.chooseWorkspace() }
+                            }
+                            Text("NFA Desk needs the helper’s preset support. For now, use the presets branch of ecrawshaw/eforms-form1.").font(.callout).foregroundStyle(.secondary)
+                        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 if let workspace = model.workspace {
                     Label(workspace.path, systemImage: "checkmark.circle.fill").foregroundStyle(.green).textSelection(.enabled)

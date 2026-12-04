@@ -23,7 +23,7 @@ public sealed partial class WelcomeView : UserControl
                 ? "Install the helper's private Python environment and browser. The installer runs here and shows its progress."
                 : "Connect your existing eforms-form1 folder to see your inventory and run the helper.";
             this.FindControl<Button>("Install")!.IsVisible = hasFolder && !model.Running;
-            this.FindControl<Button>("Choose")!.IsVisible = !model.Running;
+            this.FindControl<Button>("Choose")!.IsVisible = model.ManagedFolder is null && !model.Running;
             this.FindControl<TextBlock>("Phase")!.Text = installer.Phase.Title();
             this.FindControl<TextBlock>("Phase")!.IsVisible = hasFolder && installer.Running;
             var log = this.FindControl<TextBox>("Log")!;

@@ -80,6 +80,10 @@ struct RootView: View {
         .sheet(isPresented: $model.showAdvanced) { AdvancedSheet().environmentObject(model) }
         .sheet(isPresented: $model.showNfaAdd) { NfaAddSheet().environmentObject(model) }
         .sheet(isPresented: $model.showPhone) { PhoneSheet().environmentObject(model) }
+        .alert("Records copied", isPresented: Binding(get: { model.migrationNotice != nil },
+                                                      set: { if !$0 { model.migrationNotice = nil } })) {
+            Button("OK", role: .cancel) { model.migrationNotice = nil }
+        } message: { Text(model.migrationNotice ?? "") }
         .onAppear { model.loadOverview() }
         .onChange(of: model.showSettings) { _, shown in
             if !shown { Task { await model.refreshSetupChecks() } }
@@ -164,7 +168,9 @@ struct WelcomeView: View {
                 if model.workspace != nil {
                     Button("Install Dependencies") { model.start(.install) }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
-                Button("Choose eforms-form1 Folder…") { model.chooseWorkspace() }.controlSize(.large)
+                if model.managedFolder == nil {
+                    Button("Choose eforms-form1 Folder…") { model.chooseWorkspace() }.controlSize(.large)
+                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

@@ -16,6 +16,9 @@ public sealed partial class Platform(bool isWindows, string appData, string loca
         : Path.Combine(home, "Library", "Application Support", "NFA Desk Windows");
     public string SettingsPath => Path.Combine(SettingsDirectory, "settings.json");
     public string SetupDirectory => Path.Combine(SettingsDirectory, "Setup");
+    public string ManagedHelperFolder => IsWindows
+        ? Path.Combine(localAppData, "NFA Desk", "helper")
+        : Path.Combine(home, "Library", "Application Support", "NFA Desk", "helper");
     public string RunLogs => IsWindows
         ? Path.Combine(localAppData, "NFA Desk", "Logs")
         : Path.Combine(home, "Library", "Application Support", "NFA Desk", "Runs", "Windows");

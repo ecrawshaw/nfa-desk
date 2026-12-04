@@ -79,6 +79,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string? setupDraftError;
 
     public bool Ready => Workspace is { } folder && platform.IsReady(folder);
+    public string? ManagedFolder { get; }
+    public string? MigrationNotice { get; }
     public bool CanSetUp => !Running && ActiveRun is null;
     public bool CanUseWorkspace => CanSetUp && Ready;
     public HelperSession? StoppingSession => ActiveRun?.Job ?? (HelperSession?)(
@@ -107,8 +109,30 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { settings = new AppSettings(); Error = ex.Message; }
         classicTerminal = settings.ClassicTerminal;
         persistedWorkspace = settings.Workspace;
-        Workspace = WorkspaceDiscovery.Find(environmentOverride ?? Environment.GetEnvironmentVariable("EFORMS_WORKSPACE"),
-            settings.Workspace, executableDirectory ?? AppContext.BaseDirectory, this.platform);
+        var directory = executableDirectory ?? AppContext.BaseDirectory;
+        var bundled = new ManagedHelper(Path.Combine(directory, "helper"), this.platform.ManagedHelperFolder);
+        try
+        {
+            if (bundled.IsBundled)
+            {
+                ManagedFolder = this.platform.ManagedHelperFolder;
+                var old = bundled.Prepare(() => (settings.Workspace is { } saved ? new[] { saved } : [])
+                    .Concat(WorkspaceDiscovery.Nearby(directory, this.platform)));
+                Workspace = ManagedFolder;
+                if (old is not null)
+                    MigrationNotice = $"Your records were copied from {old}. From now on NFA Desk uses its own copy (Settings → Open data folder), so don't file from that folder's menu any more. Keep it as a backup: your photo, fingerprint or trust PDF may still be there.";
+            }
+            else
+            {
+                Workspace = WorkspaceDiscovery.Find(environmentOverride ?? Environment.GetEnvironmentVariable("EFORMS_WORKSPACE"),
+                    settings.Workspace, directory, this.platform);
+            }
+        }
+        catch (Exception ex)
+        {
+            ManagedFolder = this.platform.ManagedHelperFolder;
+            Error = $"Could not prepare the bundled helper: {ex.Message}";
+        }
         RestoreSetupDraft();
         ShowSetupWizard = Workspace is null || !Ready;
         if (Workspace is null) SetupDraft.Step = SetupStep.Helper;
@@ -508,6 +532,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public void OpenPath(string path) => Open(() => platform.OpenPath(path));
+    public void OpenDataFolder()
+    {
+        if ((ManagedFolder ?? Workspace) is { } folder) OpenPath(folder);
+    }
     public void RevealPath(string path) => Open(() => platform.RevealPath(path));
 
     [RelayCommand]

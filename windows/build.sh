@@ -11,6 +11,8 @@ trap 'rm -rf "$stage"' EXIT
     -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$stage/publish"
 
 assets="$(dirname "$project")/obj/project.assets.json"
+version="$("$dotnet" msbuild "$project" -p:Configuration=Release -p:RuntimeIdentifier=win-x64 -getProperty:Version)"
+bash "$root/tools/bundle-helper.sh" "$stage/publish/helper" "$version"
 packages="$("$dotnet" msbuild "$project" -getProperty:NuGetPackageRoot)"
 runtime_version="$("$dotnet" msbuild "$project" -t:ProcessFrameworkReferences \
     -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -getItem:RuntimePack |
@@ -42,7 +44,7 @@ cp "$root/LICENSE-eforms-form1.txt" "$stage/publish/"
 
 (
     cd "$stage/publish"
-    zip -q -r "$stage/NFA-Desk-Windows.zip" 'NFA Desk.exe' Resources LICENSE-eforms-form1.txt THIRD-PARTY-NOTICES.txt
+    zip -q -r "$stage/NFA-Desk-Windows.zip" 'NFA Desk.exe' Resources helper LICENSE-eforms-form1.txt THIRD-PARTY-NOTICES.txt
 )
 mkdir -p "$root/dist"
 mv -f "$stage/NFA-Desk-Windows.zip" "$root/dist/NFA-Desk-Windows.zip"

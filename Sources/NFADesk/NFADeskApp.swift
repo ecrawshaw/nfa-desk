@@ -52,15 +52,20 @@ struct NFADeskApp: App {
         .defaultSize(width: 1280, height: 820)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Choose Project Folder…") { model.chooseWorkspace() }
-                    .keyboardShortcut("o")
-                    .disabled(model.running || model.activeRun != nil)
+                if model.managedFolder == nil {
+                    Button("Choose Project Folder…") { model.chooseWorkspace() }
+                        .keyboardShortcut("o")
+                        .disabled(model.running || model.activeRun != nil)
+                }
                 Button("Show Project in Finder") { model.reveal() }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
                 Divider()
                 Button("Refresh Inventory") { model.refresh() }.keyboardShortcut("r")
             }
             CommandMenu("Debug") {
+                Button("Use another helper folder…") { model.chooseWorkspace() }
+                    .disabled(model.running || model.activeRun != nil)
+                Divider()
                 Button("Show run logs") { RunLog.showFolder() }
                 Button("Open last run log") { RunLog.openLast() }
                 Divider()
