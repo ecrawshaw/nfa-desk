@@ -31,6 +31,7 @@ struct SetupWizardView: View {
     @State private var selectedPerson = 0
     @State private var cleoRead = false
     @State private var templateNote: String?
+    @State private var builderFor: TemplateBuilderTarget?
     @State private var localError: String?
     @State private var lastCheckPassed = false
     @State private var skippedPractice = false
@@ -108,6 +109,12 @@ struct SetupWizardView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .task { if model.ready { await prepareForm() } }
+        .sheet(item: $builderFor) { target in
+            TemplateBuilderSheet(person: target.id, known: TemplateBuilderSheet.known(form, person: target.id)) { built in
+                form.pendingCleo[target.id] = built.cleo
+                Task { await readTemplate(built.atf, index: target.id) }
+            }.environmentObject(model)
+        }
         .onChange(of: model.running) { _, running in
             if !running && model.ready && !form.loaded { Task { await prepareForm() } }
         }
@@ -292,8 +299,9 @@ struct SetupWizardView: View {
                 if form.isTrust || !form.newTemplate.isEmpty {
                     personPicker
                 }
-                Text("Make each 5320.23 once in eForms with serial TEMPLATE and caliber 00. Choose the signed ATF copy. Each person uses the CLEO where they live.").foregroundStyle(.secondary)
-                if let url = URL(string: form.options.generator_url) { Link("Create a 5320.23 template", destination: url) }
+                Text("Each person needs one signed 5320.23 template (serial TEMPLATE, caliber 00). Make it here, or choose one you already have. Each person uses the CLEO where they live.").foregroundStyle(.secondary)
+                Button("Make a 5320.23 template for \(personName(personIndex))…") { builderFor = TemplateBuilderTarget(id: personIndex) }
+                    .buttonStyle(.borderedProminent)
             }
             SwiftUI.Section(personName(personIndex)) {
                 if form.isTrust || personIndex == 0 {

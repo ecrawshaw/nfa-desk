@@ -717,6 +717,40 @@ def cleo_copy_remove(p):
     return {"removed": n}
 
 
+# ---------- Make a 5320.23 template in the app (the helper's build_5320; replaces the external generator) ----------
+# The SSN is optional and only ever travels in the template_build call: it is printed on the ATF copy and nowhere else
+# (not in settings, not in any answer this script returns, not read back).
+
+def _builder():
+    import build_5320 as _b
+    return _b
+
+
+def template_form(p):
+    """The builder's questions (groups of fields) and the answers Settings already know for person n (1 = you)."""
+    b = _builder()
+    return {"groups": b.fields(), "values": b.defaults(int(p.get("person") or 1))}
+
+
+def template_check(p):
+    """Plain-language problems with the answers ([] = ready to sign and build). Nothing is written."""
+    return {"problems": _builder().problems(p.get("answers") or {})}
+
+
+def template_build(p):
+    """Build the signed ATF copy and CLEO copy into out/templates/<time>/ from the answers and the signature PNG the app
+    drew (its path). Returns their paths and PNG previews of both ATF-copy pages; the app then uses the paths exactly as
+    if the person had chosen those PDFs (template, then CLEO copy). Settings and forms/ are not touched here."""
+    import datetime as dt
+    b = _builder()
+    sig = Path(str(p.get("signature") or ""))
+    if not sig.is_file():
+        raise ValueError("Sign in the signature box first")
+    folder = atf.OUT / "templates" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    atf_copy, cleo_copy = b.build(p.get("answers") or {}, sig, folder)
+    return {"atf": str(atf_copy), "cleo": str(cleo_copy), "previews": [str(x) for x in b.preview(atf_copy, folder)]}
+
+
 # ---------- Updates (the menu's "Update to version …" / Advanced > Check for a new version now) ----------
 
 def update_info(p):
@@ -748,7 +782,7 @@ def update_apply(_):
     return {"version": res["version"], "packages": bool(res["packages"]), "server_api": bool(res["server_api"])}
 
 
-METHODS = {f.__name__: f for f in (update_info, update_apply, cleo_copies, cleo_copy_set, cleo_copy_remove, add_defaults, add_preview, add, edit, remove, set_built, clear_built, check_setup,
+METHODS = {f.__name__: f for f in (template_form, template_check, template_build, update_info, update_apply, cleo_copies, cleo_copy_set, cleo_copy_remove, add_defaults, add_preview, add, edit, remove, set_built, clear_built, check_setup,
                                    overview, documents, export, presets, preset_preview, preset_add, resolve, file_plan,
                                    settings_get, settings_read_template, settings_validate, settings_save, nfa_preview, nfa_add,
                                    refile_candidates, redate, preview, backup_now)}

@@ -175,3 +175,28 @@ def test_selected_template_is_test_stamped_before_it_can_replace_saved_template(
     assert template["level"] == "fail" and template["detail"]
     assert any("5320.23 template:" in e for e in result["errors"])
     assert (atf.FORMS / "5320.23.pdf").read_bytes() == saved_template
+
+
+def test_template_builder_round_trip(configured, tmp_path):
+    """template_form -> template_check -> template_build, then the built copies go in like chosen PDFs."""
+    import pymupdf
+    form = engine.template_form({"person": 1})
+    assert form["values"]["applicant_name"] == "DOE FAMILY TRUST" and "ssn" not in form["values"]
+    answers = {**form["values"], "applicant_street": "100 OAK ST", "applicant_city": "SPRINGFIELD", "applicant_state": "OH",
+               "applicant_zip": "45501", "name": "JOHN Q DOE", "street": "100 OAK ST", "city": "SPRINGFIELD", "state": "OH",
+               "zip": "45501", "ethnicity": "Not Hispanic or Latino", "upin": "No", "us_citizen": "Yes", "6m2": "N/A",
+               "ssn": "000-00-0000",
+               **{g["key"]: "No" for grp in form["groups"] for g in grp["fields"] if g["kind"] == "yesno" and g["key"].startswith("6")}}
+    assert engine.template_check({"answers": {}})["problems"]
+    assert engine.template_check({"answers": answers})["problems"] == []
+    with pytest.raises(ValueError, match="Sign"):
+        engine.template_build({"answers": answers, "signature": str(tmp_path / "none.png")})
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 120, 30), 1)
+    pix.clear_with(0)
+    sig = tmp_path / "sig.png"
+    pix.save(sig)
+    built = engine.template_build({"answers": answers, "signature": str(sig)})
+    assert "000-00-0000" not in str(built) and all(Path(x).is_file() for x in built["previews"])
+    assert atf.read_template(built["atf"])["trust.name"] == "DOE FAMILY TRUST"
+    engine.cleo_copy_set({"person": 1, "path": built["cleo"]})
+    assert engine.cleo_copies({})["people"][0]["set"]

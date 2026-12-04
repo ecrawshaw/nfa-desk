@@ -52,6 +52,9 @@ final class SettingsForm: ObservableObject {
     @Published var saved = false
     @Published var revision = UUID()
     @Published var templateAnswers: [String: JSONValue] = [:]
+    /// CLEO copies made by the in-app 5320.23 builder (person index -> PDF), set right after the next save, once that
+    /// person's ATF copy is saved (cleo_copy_set test-stamps against it).
+    var pendingCleo: [Int: String] = [:]
     var draftChanged: (() -> Void)?
     @Published var validation = SettingsValidation()
     func parameters() throws -> [String: Any] {
@@ -145,7 +148,14 @@ final class SettingsForm: ObservableObject {
                 self.error = "Settings saved, but could not reload: \(error.localizedDescription)"
             }
             draftChanged = notifyDraft; draftChanged?()
-            problems = result.problems; saved = true
+            var problems = result.problems
+            struct CleoSet: Decodable { let warning: String? }
+            for (index, cleo) in pendingCleo.sorted(by: { $0.key < $1.key }) {
+                do { _ = try await model.engine("cleo_copy_set", ["person": index + 1, "path": cleo], as: CleoSet.self) }
+                catch { problems.append("CLEO copy not added: \(error.localizedDescription)") }
+            }
+            pendingCleo = [:]
+            self.problems = problems; saved = true
             model.didWrite("Settings saved")
             model.loadOverview()
         } catch { self.error = error.localizedDescription.replacingOccurrences(of: "; ", with: "\n") }

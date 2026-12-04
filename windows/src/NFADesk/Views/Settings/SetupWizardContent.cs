@@ -176,6 +176,16 @@ public sealed partial class SetupWizardView
         Field(form, "UPIN (optional)", "individual.upin"),
         Note("Review details read from your 5320.23 and fill in anything missing."));
 
+    private async Task BuildTemplateAsync(int index)
+    {
+        if (Locked || TopLevel.GetTopLevel(this) is not Window owner) return;
+        var sheet = new TemplateBuilderSheet(model, index, TemplateBuilderSheet.Known(form, index));
+        await sheet.CreateWindow("Make a 5320.23 template").ShowDialog(owner);
+        if (sheet.Result is not { } built || !Current) return;
+        form.PendingCleo[index] = built.Cleo;
+        await ReadTemplateAsync(built.Atf, index);
+    }
+
     private Control TemplateButton() => AsyncButton("Fill from your 5320.23…", () => ChooseTemplateAsync(0));
 
     private async Task ChooseTemplateAsync(int index)
@@ -268,9 +278,8 @@ public sealed partial class SetupWizardView
         var index = PersonIndex;
         var panel = Stack();
         if (form.IsTrust || form.NewTemplate.Length > 0) panel.Children.Add(PersonPicker());
-        panel.Children.Add(Note("Make each 5320.23 once in eForms with serial TEMPLATE and caliber 00. Choose the signed ATF copy. You can also add the optional CLEO copy. Each person uses the CLEO where they live."));
-        if (form.Options.GeneratorUrl.Length > 0)
-            panel.Children.Add(fields.Link("Create a 5320.23 template", form.Options.GeneratorUrl));
+        panel.Children.Add(Note("Each person needs one signed 5320.23 template (serial TEMPLATE, caliber 00). Make it here, or choose one you already have. Each person uses the CLEO where they live."));
+        panel.Children.Add(AsyncButton($"Make a 5320.23 template for {PersonName(index)}…", () => BuildTemplateAsync(index), accent: true));
         var person = Group(PersonName(index));
         if (form.IsTrust || index == 0)
         {

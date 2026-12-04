@@ -177,25 +177,25 @@ public sealed class QueueAddTests
         UntilAsync(() => rows.All(row => board.GetVisualDescendants().OfType<TextBlock>()
             .Any(text => text.Text == row.SerialNumber)), "preset rows on the board");
 
-    private static Button GetButton(Window window, string title) =>
+    internal static Button GetButton(Window window, string title) =>
         window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, title));
 
-    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static T Named<T>(Window window, string name) where T : Control => window.GetVisualDescendants().OfType<T>()
+    internal static T Named<T>(Window window, string name) where T : Control => window.GetVisualDescendants().OfType<T>()
         .Single(control => AutomationProperties.GetName(control) == name);
 
-    private static async Task UntilAsync(Func<bool> condition, string description)
+    internal static async Task UntilAsync(Func<bool> condition, string description)
     {
         var timer = Stopwatch.StartNew();
         while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(8)) await Task.Delay(10);
         Assert.True(condition(), $"Timed out waiting for {description}.");
     }
 
-    private static Platform TestPlatform(TestDirectory directory) =>
+    internal static Platform TestPlatform(TestDirectory directory) =>
         new(OperatingSystem.IsWindows(), directory.Path, directory.Path, directory.Path);
 
-    private static MainViewModel CreateModel(TestDirectory directory, string workspace)
+    internal static MainViewModel CreateModel(TestDirectory directory, string workspace)
     {
         var model = new MainViewModel(TestPlatform(directory), workspace, directory.Path);
         Assert.Equal(workspace, model.Workspace);
@@ -210,7 +210,7 @@ public sealed class QueueAddTests
         return directory.Path;
     }
 
-    private static async Task<string> MakeFixtureAsync(TestDirectory directory, bool empty, CancellationToken token)
+    internal static async Task<string> MakeFixtureAsync(TestDirectory directory, bool empty, CancellationToken token)
     {
         var workspace = directory.Join("helper");
         var info = Platform.Command("/bin/bash", directory.Path, FixtureScript(),
@@ -231,6 +231,6 @@ public sealed class QueueAddTests
         return workspace;
     }
 
-    private static string FixtureScript([CallerFilePath] string testSource = "") =>
+    internal static string FixtureScript([CallerFilePath] string testSource = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(testSource)!, "../../tools/make-fixture.sh"));
 }

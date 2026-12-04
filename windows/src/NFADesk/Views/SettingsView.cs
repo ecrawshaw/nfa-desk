@@ -262,9 +262,27 @@ public sealed class SettingsView : UserControl
                 templateAnswers = [];
                 Rebuild();
             }));
-        if (form.Options.GeneratorUrl.Length > 0)
-            section.Children.Add(fields.Link("Create a 5320.23 template", form.Options.GeneratorUrl));
-        section.Children.Add(Note("Make it once with serial TEMPLATE and caliber 00."));
+        section.Children.Add(AsyncButton("Make a new 5320.23 template…", async () =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var sheet = new TemplateBuilderSheet(model, 0, TemplateBuilderSheet.Known(form, 0));
+            await sheet.CreateWindow("Make a 5320.23 template").ShowDialog(owner);
+            if (sheet.Result is not { } built) return;
+            await WhileBusyAsync(async () =>
+            {
+                form.SelectTemplate(0, built.Atf);
+                form.PendingCleo[0] = built.Cleo;
+                try
+                {
+                    form.ApplyTemplate(await SettingsForm.ReadTemplateAsync(model, built.Atf, person: false));
+                    form.Error = null;
+                }
+                catch (Exception ex) { form.Error = ex.Message; }
+                templateAnswers = [];
+                Rebuild();
+            });
+        }));
+        section.Children.Add(Note("Made here or chosen: one signed template with serial TEMPLATE and caliber 00. Save settings to use it."));
         return section;
     }
 

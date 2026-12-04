@@ -201,12 +201,17 @@ internal sealed class SettingsForm
 
     internal sealed record TemplateRead(Dictionary<string, JSONValue> Values);
     internal sealed record SaveResult(string[] Problems);
+    private sealed record CleoSet(string? Warning);
 
     public static async Task<Dictionary<string, JSONValue>> ReadTemplateAsync(MainViewModel model, string path, bool person) =>
         (await model.EngineAsync<TemplateRead>("settings_read_template", new { path, person })).Values;
 
     public void ApplyTemplate(IReadOnlyDictionary<string, JSONValue> values, int index = 0, bool replacing = true) =>
         Replace(SettingsTemplate.Apply(Settings, values, Exists, index, replacing));
+
+    /// <summary>CLEO copies made by the in-app 5320.23 builder (person index -> PDF), set right after the next save,
+    /// once that person's ATF copy is saved (cleo_copy_set test-stamps against it).</summary>
+    public Dictionary<int, string> PendingCleo { get; } = [];
 
     public async Task SaveAsync(MainViewModel model)
     {
@@ -241,6 +246,12 @@ internal sealed class SettingsForm
                 Error = $"Settings saved, but could not reload: {ex.Message}";
             }
             Problems = result.Problems;
+            foreach (var (index, cleo) in PendingCleo.ToArray())
+            {
+                try { await model.EngineAsync<CleoSet>("cleo_copy_set", new { person = index + 1, path = cleo }); }
+                catch (Exception ex) { Problems = [.. Problems, $"CLEO copy not added: {ex.Message}"]; }
+            }
+            PendingCleo.Clear();
             Saved = true;
             model.DidWrite("Settings saved");
         }

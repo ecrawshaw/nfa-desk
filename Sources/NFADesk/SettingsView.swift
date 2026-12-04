@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var pendingSection: Section?
     @State private var currentSection: Section?
     @State private var personEdit: PersonEdit?
+    @State private var builderFor: TemplateBuilderTarget?
     @State private var removingPerson: Int?
     private struct PersonEdit: Identifiable {
         let id = UUID()
@@ -63,6 +64,12 @@ struct SettingsView: View {
         .confirmationDialog("Remove this responsible person?", isPresented: Binding(get: { removingPerson != nil }, set: { if !$0 { removingPerson = nil } })) {
             Button("Remove", role: .destructive) { if let index = removingPerson { form.removePerson(index) }; removingPerson = nil }
         }
+        .sheet(item: $builderFor) { target in
+            TemplateBuilderSheet(person: target.id, known: TemplateBuilderSheet.known(form, person: target.id)) { built in
+                form.pendingCleo[target.id] = built.cleo
+                Task { await form.readTemplate(built.atf, model: model); form.fillTemplate() }
+            }.environmentObject(model)
+        }
         .sheet(item: $personEdit) { edit in
             SettingsPersonSheet(person: edit.value, copy: form.copies[String(edit.index + 1)] ?? "", options: form.options) { person, copy in
                 form.set(person, "responsible_persons.\(edit.index)")
@@ -109,8 +116,8 @@ struct SettingsView: View {
             if !form.templateAnswers.isEmpty {
                 Button("Fill in \(form.templateAnswers.count) answers read from it") { form.fillTemplate() }
             }
-            if let url = URL(string: form.options.generator_url) { Link("Create a 5320.23 template", destination: url) }
-            Text("Make it once with serial TEMPLATE and caliber 00.").foregroundStyle(.secondary)
+            Button("Make a new 5320.23 template…") { builderFor = TemplateBuilderTarget(id: 0) }
+            Text("Made here or chosen: one signed template with serial TEMPLATE and caliber 00. Save settings to use it.").foregroundStyle(.secondary)
         }
         SwiftUI.Section("Trust") {
             TextField("Trust name", text: form.binding("trust.name"))
