@@ -146,6 +146,6 @@ public sealed partial class SetupWizardView
         var answer = ViewParts.Text(string.IsNullOrWhiteSpace(value) ? "Not entered" : SafeAnswer(value));
         answer.Margin = new Thickness(12, 0, 0, 0);
         Grid.SetColumn(answer, 1);
-        return new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), Children = { name, answer } };
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("220,*"), Children = { name, answer } };
     }
 }

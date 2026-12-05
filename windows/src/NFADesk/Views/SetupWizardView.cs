@@ -20,12 +20,13 @@ public sealed partial class SetupWizardView : UserControl
     private readonly SettingsForm form = new();
     private readonly SettingsFields fields;
     private readonly CleoCopyRows cleoCopies;
-    private readonly Dictionary<string, SelectableTextBlock> documentStatus = [];
+    private readonly Dictionary<string, DocumentChip> documentStatus = [];
     private readonly ScrollViewer scroll = new() { Padding = new Thickness(0, 0, 16, 0) };
     private readonly StackPanel rail = Stack();
     private readonly StackPanel footer = Stack();
     private readonly StackPanel heading = Stack();
     private readonly InfoBar error = ViewParts.Notice(InfoBarSeverity.Error);
+    private readonly InfoBar notice = ViewParts.Notice(InfoBarSeverity.Success);
     private SetupStep? checkEditStep;
     private bool showStepErrors;
     private readonly Button later;
@@ -64,7 +65,7 @@ public sealed partial class SetupWizardView : UserControl
         this.model = model;
         workspace = model.Workspace;
         fields = new(this, model, message => { localError = message; UpdateStatus(); });
-        cleoCopies = new(model, fields, EditCleoCopyAsync, UpdateDocumentCleoRow);
+        cleoCopies = new(model, form, fields, EditCleoCopyAsync, UpdateDocumentCleoRow);
         later = ViewParts.Button("Finish later", model.DeferSetup);
 
         var header = Trailing(ViewParts.Row(ViewParts.Text("NFA Desk", 16, true), Note("Set up your workspace")),
@@ -79,13 +80,15 @@ public sealed partial class SetupWizardView : UserControl
 
         heading.Margin = new Thickness(0, 0, 0, 12);
         DockPanel.SetDock(heading, Dock.Top);
+        notice.Margin = new Thickness(0, 0, 0, 12);
+        DockPanel.SetDock(notice, Dock.Top);
         footer.Margin = new Thickness(0, 12, 0, 0);
         DockPanel.SetDock(footer, Dock.Bottom);
         var card = ViewParts.Card(scroll);
         card.VerticalAlignment = VerticalAlignment.Top;
         var content = new DockPanel
         {
-            Classes = { "page" }, Margin = new Thickness(24, 16, 24, 24), Children = { heading, footer, card }
+            Classes = { "page" }, Margin = new Thickness(24, 16, 24, 24), Children = { heading, notice, footer, card }
         };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("228,*") };
         layout.Children.Add(ViewParts.Card(sidebar, 0));
@@ -129,6 +132,7 @@ public sealed partial class SetupWizardView : UserControl
             case nameof(MainViewModel.CanSetUp):
             case nameof(MainViewModel.SetupDraftError):
             case nameof(MainViewModel.Error):
+            case nameof(MainViewModel.Notice):
                 UpdateStatus();
                 break;
             case nameof(MainViewModel.SetupBanner):

@@ -15,7 +15,7 @@
   <Grid Classes="page" Margin="24,16,24,24" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="12">
     <DockPanel>
       <TextBlock Name="Checked" DockPanel.Dock="Right" Classes="caption" VerticalAlignment="Center" />
-      <StackPanel Name="Summary" Orientation="Horizontal" Spacing="8" />
+      <StackPanel Name="Summary" Orientation="Horizontal" Spacing="16" />
     </DockPanel>
     <ui:InfoBar Name="NextSteps" Grid.Row="1" Severity="Warning" IsClosable="False">
       <ui:InfoBar.ActionButton>

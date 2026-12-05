@@ -11,6 +11,7 @@ using Avalonia.Media;
 using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 
 namespace NFADesk.Views;
 
@@ -133,9 +134,9 @@ public sealed partial class BoardView : UserControl
         var pending = items.Where(item => item.PipelineStatus == "Pending").ToArray();
         var oldest = pending.Select(item => item.FilingAge).Max();
         summary.Children.Clear();
-        summary.Children.Add(ViewParts.Chip($"{items.Count(i => i.PipelineStatus == "Queued")} ready to file", "queued"));
-        summary.Children.Add(ViewParts.Chip($"{pending.Length} pending" + (oldest is int days ? $" · {days} days" : ""), "pending"));
-        summary.Children.Add(ViewParts.Chip($"{items.Count(i => i.PipelineStatus == "Approved")} ready to build", "approved"));
+        summary.Children.Add(ViewParts.Row(StatusDot("Queued", 6), ViewParts.Caption($"{items.Count(i => i.PipelineStatus == "Queued")} ready to file")));
+        summary.Children.Add(ViewParts.Row(StatusDot("Pending", 6), ViewParts.Caption($"{pending.Length} pending" + (oldest is int days ? $" · {days} days" : ""))));
+        summary.Children.Add(ViewParts.Row(StatusDot("Approved", 6), ViewParts.Caption($"{items.Count(i => i.PipelineStatus == "Approved")} ready to build")));
         Text("Checked", model.Snapshot.Remote
             ? (model.Snapshot.Seen.Length == 0 ? "Server snapshot · not synced yet" : $"Last synced {model.Snapshot.Seen}")
             : (model.LastRefreshed is { } date ? $"Last checked {date:MMM d, h:mm tt}" : "Not checked yet"));
@@ -196,7 +197,11 @@ public sealed partial class BoardView : UserControl
 
     private Border Lane(string status, InventoryItem[] items, string empty)
     {
-        var header = LibraryParts.Across(ViewParts.BodyStrong(status), new InfoBadge { Value = items.Length });
+        var title = ViewParts.BodyStrong(status);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var count = ViewParts.Caption(items.Length.ToString());
+        count.VerticalAlignment = VerticalAlignment.Center;
+        var header = ViewParts.Row(StatusDot(status, 8), title, count);
         header.Margin = new Thickness(0, 0, 0, 12);
         DockPanel.SetDock(header, Dock.Top);
         var cards = new StackPanel { Spacing = 8 };
@@ -214,7 +219,7 @@ public sealed partial class BoardView : UserControl
         }
         var lane = new Border
         {
-            Classes = { "card", Tone(status) },
+            Classes = { "card", "lane" },
             Padding = new Thickness(12),
             Child = new DockPanel
             {
@@ -225,6 +230,11 @@ public sealed partial class BoardView : UserControl
     }
 
     private static string Tone(string status) => status == "Needs attention" ? "attention" : status.ToLowerInvariant();
+
+    private static Ellipse StatusDot(string status, double size) => new()
+    {
+        Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Classes = { "status-dot", Tone(status) }
+    };
 
     private Border Card(InventoryItem item)
     {

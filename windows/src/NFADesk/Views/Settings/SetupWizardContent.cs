@@ -91,6 +91,7 @@ public sealed partial class SetupWizardView
     private void UpdateStatus()
     {
         if (!attached) return;
+        ViewParts.ShowNotice(notice, model.Notice);
         later.IsEnabled = !Locked;
         if (workingIndicator is not null) workingIndicator.IsVisible = Locked;
         scroll.IsEnabled = !working && (model.CanSetUp || Step == SetupStep.Install);
@@ -101,13 +102,10 @@ public sealed partial class SetupWizardView
         ViewParts.ShowNotice(error, model.SetupDraftError ?? (showStepErrors ? null : form.Error) ??
             (showStepErrors && Step is SetupStep.Check or SetupStep.Disclaimer ? null : localError) ?? model.Error);
         if (defaults is not null) defaults.IsVisible = form.Validation.Errors.Any(problem => Target(problem) == SetupStep.Options);
-        foreach (var (key, label) in documentStatus)
+        foreach (var (key, chip) in documentStatus)
         {
             var result = form.Validation.Documents.FirstOrDefault(document => document.Key == key);
-            label.Text = result is null ? "Choose a file to check it" :
-                $"{(result.Level == "ok" ? "✓  Valid" : result.Level == "missing" ? "⚠  Missing" : result.Level == "warn" ? "⚠  Check" : "⚠  Problem")} · {result.Detail}";
-            label.Classes.Set("success-text", result?.Level == "ok");
-            label.Classes.Set("warning-text", result is not null && result.Level != "ok");
+            chip.SetStatus(result is null ? new("Choose a file to check it") : DocumentChip.Status.FromCheck(result.Level, result.Detail));
         }
         updateEligibility?.Invoke();
         UpdateStepErrors();
@@ -205,7 +203,7 @@ public sealed partial class SetupWizardView
         await ReadTemplateAsync(built.Atf, index);
     }
 
-    private Control TemplateButton() => AsyncButton("Fill from your 5320.23…", () => ChooseTemplateAsync(0));
+    private Control TemplateButton() => TemplateChip(0, out _, shortcut: true);
 
     private async Task ChooseTemplateAsync(int index)
     {
@@ -276,31 +274,35 @@ public sealed partial class SetupWizardView
     private Control TemplateRow(int index)
     {
         var title = index == 0 && Individual ? "5320.23 template (optional)" : "Signed 5320.23 template";
-        var choose = AsyncButton("Choose PDF…", () => ChooseTemplateAsync(index));
-        AutomationProperties.SetName(choose, "Choose signed 5320.23 template");
+        var chip = TemplateChip(index, out var choose);
+        return Labeled(title, chip, "PDF, e.g. signed-5320-23.pdf", $"template.{index}", choose);
+    }
+
+    private DocumentChip TemplateChip(int index, out Button choose, bool shortcut = false)
+    {
         var path = TemplatePath(index);
-        var panel = Stack(path is null ? choose : ViewParts.Row(choose,
-            AsyncButton("Read again", () => ReadTemplateAsync(path, index, replacing: false))));
-        if (path is not null)
+        const string fill = "Fill from your 5320.23…";
+        choose = AsyncButton(shortcut ? fill : path is null ? "Choose PDF…" : "Replace…", () => ChooseTemplateAsync(index));
+        AutomationProperties.SetName(choose, shortcut ? fill : "Choose signed 5320.23 template");
+        Button? more = null;
+        if (!shortcut)
         {
-            var file = ViewParts.BodyStrong(Path.GetFileName(path));
-            ToolTip.SetTip(file, path);
-            panel.Children.Add(Trailing(file, ViewParts.Button("Show", () => fields.Reveal(path))));
+            var read = ViewParts.MenuItem("Read again", async () =>
+            {
+                if (path is not null) await ReadTemplateAsync(path, index, replacing: false);
+            });
+            read.IsEnabled = path is not null;
+            more = ViewParts.Overflow("More 5320.23 template actions", read);
         }
-        if (form.IsTrust) panel.Children.Add(DocumentStatus($"template.{index}"));
-        return Labeled(title, panel, "PDF, e.g. signed-5320-23.pdf", $"template.{index}", choose);
+        var chip = new DocumentChip(choose, fields.Reveal, more);
+        fields.SetDocument(chip, path ?? "");
+        if (form.IsTrust) documentStatus[$"template.{index}"] = chip;
+        return chip;
     }
 
     private Control DocumentRow(string title, string key, params string[] extensions) =>
         fields.File(title, () => form.Text(key), value => form.SetText(key, value), extensions,
-            validation: DocumentStatus(key), key: key);
-
-    private SelectableTextBlock DocumentStatus(string key)
-    {
-        var label = ViewParts.TextOf(new SelectableTextBlock(), null, "caption");
-        documentStatus[key] = label;
-        return label;
-    }
+            track: chip => documentStatus[key] = chip, key: key);
 
     private Control Documents()
     {
@@ -387,7 +389,8 @@ public sealed partial class SetupWizardView
         var panel = Stack(AnswerCards(), new ErrorField("checks", again)
         {
             Children = { Trailing(ViewParts.Subtitle("Setup checks"), again) }
-        }, Note(form.Exists && form.Validation.Errors.Length == 0 ? "Settings saved" : "Review the items below"));
+        });
+        if (!form.Exists || form.Validation.Errors.Length > 0) panel.Children.Add(Note("Review the items below"));
         foreach (var problem in form.Validation.Errors) panel.Children.Add(CheckRow(problem, "", false, Target(problem)));
         if (!form.EligibilityComplete)
             panel.Children.Add(CheckRow("Eligibility", form.EligibilityYes ? "An answer is Yes. Stop here." :

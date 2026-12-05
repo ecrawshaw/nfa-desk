@@ -10,6 +10,7 @@ using NFADesk;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.Views;
+using SkiaSharp;
 
 // args: <fixture workspace> <out dir> <scratch dir>
 var (workspace, output, scratch) = (args[0], args[1], args[2]);
@@ -32,6 +33,8 @@ internal static class Shots
         output = outDir;
         Application.Current!.RequestedThemeVariant = Environment.GetEnvironmentVariable("NFADESK_SHOTS_THEME")
             is "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+        var photo = Path.Combine(workspace, "files", "me.jpg");
+        WriteSamplePhoto(photo);
         File.WriteAllText(Path.Combine(workspace, "out", "Inventory sample.csv"), "Serial,Status\nDEMO-001,Queued\n");
         var platform = new Platform(false, scratch, scratch, scratch);
         var model = new MainViewModel(platform, workspace, scratch);
@@ -58,17 +61,23 @@ internal static class Shots
         settings.ConfigureHost(settingsWindow);
         settingsWindow.Show();
         await Shot(settingsWindow, "10-settings", settle: 5000);
-        foreach (var section in new[] { "You", "CLEO", "Documents", "Advanced" })
+        foreach (var section in new[] { "Who files", "You", "Trust", "CLEO", "Documents", "Advanced" })
         {
             var card = settingsWindow.GetVisualDescendants().OfType<SettingsExpander>()
                 .Single(expander => (expander.Header as TextBlock)?.Text == section);
             card.IsExpanded = true;
             await Shot(settingsWindow, "_settle", 200, save: false);
             card.BringIntoView();
-            await Shot(settingsWindow, $"10-settings-{section.ToLowerInvariant()}");
+            await Shot(settingsWindow, $"10-settings-{section.ToLowerInvariant().Replace(' ', '-')}");
             card.IsExpanded = false;
         }
         settingsWindow.Close();
+        await Sheet(new SettingsPersonWindow(model, new SettingsOptions(), JSONValue.Object(new Dictionary<string, JSONValue>
+        {
+            ["photo"] = JSONValue.String(photo),
+            ["eft"] = JSONValue.String(Path.Combine(workspace, "files", "prints.eft"))
+        }), Path.Combine(workspace, "forms", "5320.23.pdf")), "10-settings-other-person-documents",
+            scrollTo: "Choose Their signed 5320.23 PDF");
         await Sheet(new AddItemSheet(model).CreateWindow("Add items"), "11-add-items");
         await Sheet(new PresetSheet(model).CreateWindow("Add from a preset"), "12-add-from-preset");
         await Sheet(new FilingWizard(model).CreateWindow("File queued items"), "13-file");
@@ -97,9 +106,26 @@ internal static class Shots
                 await Shot(main, "21-setup-check-results");
             }
         }
+        model.ShowSetupWizard = false;
+        model.Section = Section.Inventory;
+        model.DidWrite("Settings saved");
+        await Shot(main, "22-content-notice", settle: 400);
         main.Close();
         foreach (var failure in Failures) Console.Error.WriteLine(failure);
         return Failures.Count == 0;
+    }
+
+    private static void WriteSamplePhoto(string path)
+    {
+        using var bitmap = new SKBitmap(96, 120);
+        using var canvas = new SKCanvas(bitmap);
+        using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(72, 93, 119) };
+        canvas.Clear(new SKColor(218, 229, 234));
+        canvas.DrawCircle(48, 42, 20, paint);
+        canvas.DrawOval(48, 110, 38, 42, paint);
+        using var image = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
+        using var stream = File.Create(path);
+        image.SaveTo(stream);
     }
 
     private static async Task DateErrorShots(Window main)
@@ -143,9 +169,14 @@ internal static class Shots
         await Sheet(window, name, settle);
     }
 
-    private static async Task Sheet(Window window, string name, int settle = 1500)
+    private static async Task Sheet(Window window, string name, int settle = 1500, string? scrollTo = null)
     {
         window.Show();
+        if (scrollTo is not null)
+        {
+            await Shot(window, "_settle", 200, save: false);
+            ScrollTo(await WaitForButton(window, button => AutomationProperties.GetName(button) == scrollTo));
+        }
         await Shot(window, name, settle);
         window.Close();
     }

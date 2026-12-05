@@ -1,12 +1,15 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
+using NFADesk.ViewModels.Settings;
 using static NFADesk.Views.SettingsFields;
 
 namespace NFADesk.Views;
 
-internal sealed class CleoCopyRows(MainViewModel model, SettingsFields fields, Func<Func<Task>, Task> whileBusy, Action updateRows)
+internal sealed class CleoCopyRows(MainViewModel model, SettingsForm form, SettingsFields fields,
+    Func<Func<Task>, Task> whileBusy, Action updateRows)
 {
     internal sealed record CleoPerson(int Person, string Who, bool Set)
     {
@@ -58,18 +61,22 @@ internal sealed class CleoCopyRows(MainViewModel model, SettingsFields fields, F
     public Control Row(CleoPerson person, string title)
     {
         var workspace = model.Workspace;
-        var state = Note(person.StateText);
-        state.Classes.Add(person.Set ? "success-text" : "warning-text");
         var choose = AsyncButton(person.ChooseText, () => whileBusy(async () =>
         {
             const string prompt = "The CLEO copy of the same signed 5320.23 (its footer says \"CLEO Copy\")";
             if (await fields.PickFileAsync(["pdf"], prompt) is { } path && model.Workspace == workspace)
                 await UpdateAsync(person.Person, path);
         }));
-        var label = ViewParts.Text(title);
-        return person.Set
-            ? Trailing(label, state, choose, AsyncButton("Remove", () => whileBusy(() => UpdateAsync(person.Person, null))))
-            : Trailing(label, state, choose);
+        AutomationProperties.SetName(choose, person.ChooseText);
+        var remove = ViewParts.MenuItem("Remove", async () => await whileBusy(() => UpdateAsync(person.Person, null)));
+        remove.IsEnabled = person.Set;
+        var chip = new DocumentChip(choose, fields.Reveal, ViewParts.Overflow($"More CLEO copy actions for {title}", remove));
+        var name = form.SavedTemplateName(person.Person - 1);
+        var path = person.Set && workspace is not null && !string.IsNullOrEmpty(name)
+            ? Path.Combine(workspace, "forms", Path.GetFileNameWithoutExtension(name) + ".cleo.pdf") : "";
+        var warning = feedback is { } result && result.Person == person.Person ? result.Warning : null;
+        fields.SetDocument(chip, path, string.IsNullOrEmpty(warning) ? new(person.StateText, person.Set) : new(warning, false));
+        return Labeled(title, chip, focus: choose);
     }
 
     public void AddFeedback(StackPanel panel, int? person = null)

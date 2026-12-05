@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -33,6 +34,8 @@ public sealed class SettingsView : UserControl
     private bool allowClose;
     private bool restoringSection;
     private Dictionary<string, JSONValue> templateAnswers = [];
+    private DocumentChip? templateChip;
+    private SettingsValidation.Document? selectedTemplateCheck;
     private StackPanel? cleoRows;
     private Section currentSection;
 
@@ -43,7 +46,7 @@ public sealed class SettingsView : UserControl
         if (startAdvanced) expandedSections.Add("Advanced");
         currentSection = model.Section;
         fields = new(this, model, message => { form.Error = message; UpdateStatus(); });
-        cleoCopies = new(model, fields, WhileBusyAsync, UpdateCleoRows);
+        cleoCopies = new(model, form, fields, WhileBusyAsync, UpdateCleoRows);
         form.Edited += UpdateStatus;
         save = AsyncButton("Save", SaveAsync, accent: true);
         var close = AsyncButton("Close", CloseAsync);
@@ -92,6 +95,8 @@ public sealed class SettingsView : UserControl
 
     private void SectionChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(MainViewModel.Notice)) UpdateStatus();
+        if (args.PropertyName == nameof(MainViewModel.SetupChecks)) UpdateTemplateStatus();
         if (args.PropertyName != nameof(MainViewModel.Section) || restoringSection) return;
         if (!form.Dirty && !busy)
         {
@@ -156,6 +161,7 @@ public sealed class SettingsView : UserControl
         if (form.Error is null)
         {
             templateAnswers = [];
+            selectedTemplateCheck = null;
             cleoCopies.ClearFeedback();
             await ReloadCleoAsync();
         }
@@ -165,6 +171,8 @@ public sealed class SettingsView : UserControl
     private Task SaveAsync() => WhileBusyAsync(async () =>
     {
         await form.SaveAsync(model);
+        selectedTemplateCheck = form.Validation.Documents.FirstOrDefault(document => document.Key == "template.0");
+        UpdateTemplateStatus();
         if (!form.Saved) return;
         templateAnswers = [];
         await ReloadCleoAsync();
@@ -180,16 +188,18 @@ public sealed class SettingsView : UserControl
         status.Children.Clear();
         if (form.Error is { Length: > 0 } error) status.Children.Add(ViewParts.Notice(InfoBarSeverity.Error, error));
         if (!form.Saved) return;
-        status.Children.Add(form.Problems.Length == 0
-            ? ViewParts.Notice(InfoBarSeverity.Success, "Settings saved")
-            : ViewParts.Notice(InfoBarSeverity.Warning, string.Join("\n", form.Problems),
+        if (form.Problems.Length > 0)
+            status.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, string.Join("\n", form.Problems),
                 "Settings saved. These items still block filing:"));
+        else if (model.Notice == "Settings saved")
+            status.Children.Add(ViewParts.Notice(InfoBarSeverity.Success, model.Notice));
     }
 
     private void Rebuild()
     {
         var offset = scroll.Offset;
         cleoRows = null;
+        templateChip = null;
         var body = Stack();
         if (!form.Loaded)
         {
@@ -208,7 +218,7 @@ public sealed class SettingsView : UserControl
         if (!form.Exists)
             body.Children.Add(SectionCard("Before you begin", "Read and accept the disclaimer.",
                 Symbol.Important, Stack(Selectable(form.Options.Disclaimer),
-                    Toggle("I understand and accept", form.Accepted, form.Accept))));
+                    ToggleRow("I understand and accept", form.Accepted, form.Accept))));
         body.Children.Add(SectionCard("Who files", form.IsTrust ? "Trust" : "Individual", Symbol.Contact,
             Applicant(form, "Applicant", () =>
             {
@@ -217,7 +227,8 @@ public sealed class SettingsView : UserControl
             })));
         var you = Stack();
         if (!form.IsTrust) you.Children.Add(Field(form, "Your title", "responsible_persons.0.title"));
-        you.Children.Add(fields.Person(() => form.Person(0), person => form.Set("responsible_persons.0", person), form.Options, full: false));
+        you.Children.Add(fields.Person(() => form.Person(0), person => form.Set("responsible_persons.0", person),
+            form.Options, full: false, inline: true));
         if (!form.IsTrust) you.Children.Add(IndividualSection());
         body.Children.Add(SectionCard("You", "Personal details, birthplace and residence", Symbol.Contact, you));
         if (form.IsTrust)
@@ -246,7 +257,7 @@ public sealed class SettingsView : UserControl
         files.Children.Add(fields.SupportingDocuments(form));
         body.Children.Add(SectionCard("Documents", "Fingerprints, photo and supporting documents", Symbol.Document, files));
         body.Children.Add(SectionCard("Filing options", "Firearm defaults, control numbers, packets and updates",
-            Symbol.List, Stack(FirearmSection(), FilingOptions(form))));
+            Symbol.List, Stack(FirearmSection(), FilingOptions(form, inline: true))));
         body.Children.Add(SectionCard("Backups", "Optional backup folder on a USB drive or in the cloud",
             Symbol.Folder, fields.BackupFolder(form)));
         var advanced = AdvancedSection();
@@ -279,7 +290,8 @@ public sealed class SettingsView : UserControl
         };
         card.Items.Add(new SettingsExpanderItem
         {
-            Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(16)
+            Content = content, Classes = { "settings-rows" }, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(16)
         });
         card.PropertyChanged += (_, args) =>
         {
@@ -311,18 +323,15 @@ public sealed class SettingsView : UserControl
 
     private Control TemplateSection()
     {
-        var selected = form.NewTemplate.Length > 0 ? $"✓  New template selected: {Path.GetFileName(form.NewTemplate)}" :
-            form.TemplateExists ? "✓  Template exists" : "⚠  No template selected";
-        var file = ViewParts.Text(selected);
         var path = form.NewTemplate.Length > 0 ? form.NewTemplate
             : form.TemplateExists && model.Workspace is { } workspace ? Path.Combine(workspace, "forms", "5320.23.pdf") : null;
-        ToolTip.SetTip(file, path);
-        var section = Group("Your 5320.23 template", path is null ? file : Trailing(file, ViewParts.Button("Show", () => fields.Reveal(path))), AsyncButton("Choose PDF…", async () =>
+        var choose = AsyncButton(path is null ? "Choose PDF…" : "Replace…", async () =>
         {
             if (await fields.PickFileAsync(["pdf"]) is not { } path) return;
             await WhileBusyAsync(async () =>
             {
                 form.SelectTemplate(0, path);
+                selectedTemplateCheck = null;
                 templateAnswers = [];
                 try
                 {
@@ -332,15 +341,9 @@ public sealed class SettingsView : UserControl
                 catch (Exception ex) { form.Error = ex.Message; }
                 Rebuild();
             });
-        }));
-        if (templateAnswers.Count > 0)
-            section.Children.Add(ViewParts.Button($"Fill in {ViewParts.Count(templateAnswers.Count, "answer")} read from it", () =>
-            {
-                form.ApplyTemplate(templateAnswers);
-                templateAnswers = [];
-                Rebuild();
-            }));
-        section.Children.Add(AsyncButton("Make a new 5320.23 template…", async () =>
+        });
+        AutomationProperties.SetName(choose, "Choose PDF…");
+        var make = ViewParts.MenuItem("Make a new 5320.23 template…", async () =>
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
             var sheet = new TemplateBuilderSheet(model, 0, TemplateBuilderSheet.Known(form, 0));
@@ -349,6 +352,7 @@ public sealed class SettingsView : UserControl
             await WhileBusyAsync(async () =>
             {
                 form.SelectTemplate(0, built.Atf);
+                selectedTemplateCheck = null;
                 form.PendingCleo[0] = built.Cleo;
                 try
                 {
@@ -359,9 +363,31 @@ public sealed class SettingsView : UserControl
                 templateAnswers = [];
                 Rebuild();
             });
-        }));
-        section.Children.Add(Note("Made here or chosen: one signed template with serial TEMPLATE and caliber 00. Save settings to use it."));
+        });
+        templateChip = new DocumentChip(choose, fields.Reveal, ViewParts.Overflow("More 5320.23 template actions", make));
+        fields.SetDocument(templateChip, path ?? "");
+        UpdateTemplateStatus();
+        var section = Stack(Labeled("Your 5320.23 template", templateChip,
+            "Use a signed template with serial TEMPLATE and caliber 00. Save settings to use it.", focus: choose));
+        if (templateAnswers.Count > 0)
+            section.Children.Add(ViewParts.Button($"Fill in {ViewParts.Count(templateAnswers.Count, "answer")} read from it", () =>
+            {
+                form.ApplyTemplate(templateAnswers);
+                templateAnswers = [];
+                Rebuild();
+            }));
         return section;
+    }
+
+    private void UpdateTemplateStatus()
+    {
+        if (templateChip is null) return;
+        var check = model.SetupChecks.FirstOrDefault(check => check.Label == "Your 5320.23 template");
+        var result = selectedTemplateCheck is { } validation ? DocumentChip.Status.FromCheck(validation.Level, validation.Detail) :
+            form.NewTemplate.Length > 0 ? new("New template selected · checked when you save") :
+            form.TemplateExists && check is not null ? DocumentChip.Status.FromCheck(check.Level, check.Detail) :
+            form.TemplateExists ? new("Template exists", true) : new("No template selected", false);
+        templateChip.SetStatus(result);
     }
 
     private Control IndividualSection()
@@ -370,7 +396,7 @@ public sealed class SettingsView : UserControl
         var section = Group("Questions 11.A–11.M.1");
         var warning = ViewParts.Notice(InfoBarSeverity.Warning, "This helper only files when every answer is No");
         void Update() => warning.IsOpen = form.EligibilityYes;
-        foreach (var question in form.Options.Questions) section.Children.Add(Question(form, path, question, Update));
+        foreach (var question in form.Options.Questions) section.Children.Add(Question(form, path, question, Update, inline: true));
         Update();
         section.Children.Add(warning);
         section.Children.Add(Field(form, "UPIN (optional)", "individual.upin"));

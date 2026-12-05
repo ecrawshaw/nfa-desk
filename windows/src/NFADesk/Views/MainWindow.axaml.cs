@@ -369,7 +369,7 @@ public sealed partial class MainWindow : Window
             };
             if (count is int number)
             {
-                item.InfoBadge ??= new InfoBadge();
+                item.InfoBadge ??= new InfoBadge { Classes = { "sidebar-count" } };
                 item.InfoBadge.Value = number;
             }
         }
@@ -414,6 +414,7 @@ public sealed partial class MainWindow : Window
         Get<NavigationViewItem>("SidebarSettings").IsEnabled = canUse;
         Get<NavigationViewItem>("SidebarPhone").IsEnabled = canUse;
         Button("AddItems").IsEnabled = Button("CheckApprovals").IsEnabled = canUse;
+        Button("RefreshInventoryButton").IsEnabled = Menu("RefreshInventory").IsEnabled;
         Show("RefreshProgress", model.Loading);
         UpdatePage();
         UpdateSessionStrip();

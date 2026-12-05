@@ -89,11 +89,14 @@ internal sealed class SettingsPersonWindow : Window
     private void Rebuild()
     {
         var offset = scroll.Offset;
+        var template = person.At("template")?.Text;
+        var savedPath = !string.IsNullOrEmpty(template) && model.Workspace is { } workspace
+            ? Path.Combine(workspace, "forms", template) : null;
         var content = Stack(fields.Person(() => person, value => person = value, options, full: true),
             PersonFile("Fingerprint .eft", "eft", ["eft"]), PersonFile("Photo", "photo", ["jpg", "jpeg", "png"]),
-            fields.File("Their signed 5320.23 PDF", () => copy, value => copy = value, ["pdf"], ReadCopyAsync));
-        if (copy.Length == 0 && person.At("template")?.Text is { Length: > 0 } name)
-            content.Children.Add(Note($"Saved template: {Path.GetFileName(name)}"));
+            fields.File("Their signed 5320.23 PDF", () => copy, value => copy = value, ["pdf"], ReadCopyAsync,
+                savedPath: savedPath, status: selection => selection.Length == 0 && System.IO.File.Exists(savedPath)
+                    ? new("Saved template", true) : null));
         if (answers.Count > 0)
             content.Children.Add(ViewParts.Button($"Fill in {ViewParts.Count(answers.Count, "answer")} read from it", () =>
             {

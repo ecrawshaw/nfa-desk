@@ -73,9 +73,15 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         if (focus is null) AutomationProperties.SetName(field, title);
         var row = key is null ? new StackPanel() : new ErrorField(key, focus ?? field);
         row.Spacing = 4;
-        row.Children.Add(ViewParts.BodyStrong(title));
-        if (hint is not null) row.Children.Add(Note(hint));
-        row.Children.Add(field);
+        var label = new StackPanel { Spacing = 2, Classes = { "field-label" }, Children = { ViewParts.BodyStrong(title) } };
+        if (hint is not null) label.Children.Add(Note(hint));
+        var value = new Border { Classes = { "field-value" }, Child = field };
+        row.Children.Add(new Border { Classes = { "field-rule" } });
+        row.Children.Add(new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("2*,3*"), RowDefinitions = new RowDefinitions("Auto,Auto"),
+            Classes = { "field-layout" }, Children = { label, value }
+        });
         return row;
     }
 
@@ -146,6 +152,13 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         return box;
     }
 
+    public static Control ToggleRow(string title, bool value, Action<bool> change, string? hint = null)
+    {
+        var toggle = Toggle(title, value, change);
+        toggle.Content = null;
+        return Labeled(title, toggle, hint);
+    }
+
     public static Control Picker(string title, string current, IEnumerable<string> choices, Action<string> set,
         string? hint = null, string? key = null)
     {
@@ -199,7 +212,8 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         return Labeled(title, input, "Use a name or abbreviation, e.g. Georgia or GA", key);
     }
 
-    public static Control Segments(string title, string current, (string Label, string Value)[] choices, Action<string> set)
+    public static Control Segments(string title, string current, (string Label, string Value)[] choices, Action<string> set,
+        bool segmented = false)
     {
         var group = Guid.NewGuid().ToString();
         var row = ViewParts.Row();
@@ -207,20 +221,29 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         foreach (var (label, value) in choices)
         {
             var choice = new RadioButton { Content = label, GroupName = group, IsChecked = value == current };
+            choice.Classes.Set("segment", segmented);
             choice.IsCheckedChanged += (_, _) => { if (choice.IsChecked == true) set(value); };
             row.Children.Add(choice);
         }
-        return row;
+        if (!segmented) return row;
+        row.Spacing = 2;
+        return new Border { Child = row, Classes = { "segments" } };
     }
 
     public static Control Applicant(SettingsForm form, string title, Action refresh) =>
         Labeled(title, Segments(title, form.IsTrust ? "trust" : "individual", [("Trust", "trust"), ("Individual", "individual")],
-            value => { form.SetText("applicant_type", value); refresh(); }), "Choose Trust if your trust is the applicant.");
+            value => { form.SetText("applicant_type", value); refresh(); }, segmented: true), "Choose Trust if your trust is the applicant.");
 
-    public static Control Question(SettingsForm form, string path, SettingsOptions.Question question, Action update)
+    public static Control Question(SettingsForm form, string path, SettingsOptions.Question question, Action update,
+        bool inline = false)
     {
         var choices = (StackPanel)Segments(question.Id, form.Answer(path, question.Id), [("No", "No"), ("Yes", "Yes")],
             value => { form.Answer(path, question.Id, value); update(); });
+        if (inline)
+        {
+            choices.HorizontalAlignment = HorizontalAlignment.Right;
+            return Labeled($"{question.Id}  {question.Text}", choices, key: $"{path}.{question.Id}", focus: choices.Children[0]);
+        }
         return new ErrorField($"{path}.{question.Id}", choices.Children[0])
         {
             Spacing = 4, Children = { ViewParts.Text($"{question.Id}  {question.Text}"), choices }
@@ -272,31 +295,32 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
     public Control File(SettingsForm form, string title, string path, params string[] extensions) =>
         File(title, () => form.Text(path), value => form.SetText(path, value), extensions, key: path);
 
-    public Control File(string title, Func<string> get, Action<string> set, string[] extensions,
-        Func<string, Task>? chosen = null, TextBlock? validation = null, Func<Task<string?>>? pick = null, string? key = null)
+    public void SetDocument(DocumentChip chip, string path, DocumentChip.Status? status = null)
     {
-        var show = ViewParts.Button("Show", () => Reveal(get()));
-        var file = ViewParts.BodyStrong(null);
-        var status = validation ?? ViewParts.Caption(null);
-        var details = new StackPanel { Spacing = 4, Children = { file, status } };
-        var icon = new SymbolIcon { Symbol = Symbol.Document, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        DockPanel.SetDock(icon, Dock.Left);
-        var chip = ViewParts.Card(new DockPanel { Children = { icon, details } }, 8);
-        void Refresh(string path)
+        string? resolved = null;
+        try { if (path.Length != 0) resolved = ResolvePath(path, model.Workspace); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { }
+        var fallback = path.Length == 0 ? new DocumentChip.Status("Choose a file to check it") :
+            System.IO.File.Exists(resolved) ? new("File found", true) : new("Missing", false);
+        chip.SetFile(path, resolved, status ?? fallback);
+    }
+
+    public Control File(string title, Func<string> get, Action<string> set, string[] extensions,
+        Func<string, Task>? chosen = null, Action<DocumentChip>? track = null, Func<Task<string?>>? pick = null, string? key = null,
+        string? savedPath = null, Func<string, DocumentChip.Status?>? status = null)
+    {
+        string DisplayPath(string selection) => selection.Length == 0 ? savedPath ?? "" : selection;
+        var choose = new Button { Content = "Choose…" };
+        AutomationProperties.SetName(choose, $"Choose {title}");
+        var edit = new Button { Content = "…" };
+        AutomationProperties.SetName(edit, $"Edit path for {title}");
+        ToolTip.SetTip(edit, "Edit path…");
+        var chip = new DocumentChip(choose, Reveal, edit);
+        void Refresh(string selection)
         {
-            string? resolved = null;
-            try { if (path.Length != 0) resolved = ResolvePath(path, model.Workspace); }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { }
-            file.Text = path.Length == 0 ? "No file selected" : Path.GetFileName(path);
-            show.IsEnabled = path.Length > 0;
-            if (validation is null)
-            {
-                var exists = resolved is not null && System.IO.File.Exists(resolved);
-                status.Text = path.Length == 0 ? "Choose a file to check it" : exists ? "✓  File found" : "⚠  Missing";
-                status.Classes.Set("success-text", exists);
-                status.Classes.Set("warning-text", path.Length > 0 && !exists);
-            }
-            ToolTip.SetTip(chip, resolved ?? (path.Length == 0 ? null : path));
+            var path = DisplayPath(selection);
+            choose.Content = path.Length == 0 ? "Choose…" : "Replace…";
+            SetDocument(chip, path, status?.Invoke(selection));
         }
         async Task Apply(string path, bool picked)
         {
@@ -304,15 +328,13 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
             Refresh(path);
             if (picked && chosen is not null) await chosen(path);
         }
-        Refresh(get());
-        var choose = AsyncButton("Choose…", async () =>
+        choose.Click += async (_, _) =>
         {
             if (await (pick is null ? PickFileAsync(extensions, title) : pick()) is { } path)
                 await Apply(path, picked: true);
-        });
-        var edit = new Button { Content = "…" };
-        AutomationProperties.SetName(edit, $"Edit path for {title}");
-        ToolTip.SetTip(edit, "Edit path…");
+        };
+        Refresh(get());
+        track?.Invoke(chip);
         var (hint, example) = extensions.FirstOrDefault() switch
         {
             "jpg" => ("JPG or PNG", "passport-photo.jpg"),
@@ -333,13 +355,12 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         flyout.Opening += (_, _) => { input.Text = ""; ToolTip.SetTip(input, get()); };
         flyout.Opened += (_, _) => input.Focus();
         edit.Flyout = flyout;
-        AutomationProperties.SetName(choose, $"Choose {title}");
-        return Labeled(title, Trailing(chip, choose, show, edit),
+        return Labeled(title, chip,
             hint.Length > 0 ? $"{hint}, e.g. {example}" : $"For example, {example}", key, choose);
     }
 
     public Control Person(Func<JSONValue> get, Action<JSONValue> set, SettingsOptions options, bool full,
-        string? prefix = null, bool sections = false)
+        string? prefix = null, bool sections = false, bool inline = false)
     {
         string Read(string path) => get().At(path)?.Text ?? "";
         void Write(string path, string text) => set(get().Set(path, JSONValue.String(text)));
@@ -392,11 +413,15 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
             : PersonField("Country of birth", "place_of_birth.country", "e.g. CANADA", uppercase: true);
         var bornInUs = SettingsForm.BornInUs(get());
         ShowBirth(bornInUs);
-        birthDetails.Children.AddRange([Note("Check if born in the U.S., including D.C."), Toggle("Born in the US", bornInUs, us =>
+        void SetBirth(bool us)
         {
             set(SettingsForm.SetBirthMode(get(), us));
             ShowBirth(us);
-        }), birth]);
+        }
+        const string birthHint = "Check if born in the U.S., including D.C.";
+        if (inline) birthDetails.Children.Add(ToggleRow("Born in the US", bornInUs, SetBirth, birthHint));
+        else birthDetails.Children.AddRange([Note(birthHint), Toggle("Born in the US", bornInUs, SetBirth)]);
+        birthDetails.Children.Add(birth);
         if (sections) body.Children.Add(birthDetails);
         var address = sections ? Group("Home address") : body;
         if (full)
@@ -418,10 +443,13 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
 
     public Control Options(SettingsForm form) => Stack(FilingOptions(form), BackupFolder(form));
 
-    public static Control FilingOptions(SettingsForm form)
+    public static Control FilingOptions(SettingsForm form, bool inline = false)
     {
-        Control Flag(string title, string key, string hint) => Stack(Toggle(title, form.Flag(key),
-            value => form.Set(key, JSONValue.Bool(value))), Note(hint));
+        Control Flag(string title, string key, string hint)
+        {
+            void SetFlag(bool value) => form.Set(key, JSONValue.Bool(value));
+            return inline ? ToggleRow(title, form.Flag(key), SetFlag, hint) : Stack(Toggle(title, form.Flag(key), SetFlag), Note(hint));
+        }
         return Stack(
             Flag("Put the serial in the eForms Internal Control Number", "icn_serial", "Search eForms by serial, e.g. DEMO-001."),
             Flag("Make a CLEO packet after each batch", "cleo_packet_after_batch", "Leave off to combine batches in Settings > Advanced."),
@@ -457,14 +485,16 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
             for (var i = 0; i < Docs().Count; i++)
             {
                 var index = i;
-                list.Children.Add(Stack(
-                    File(form, "Supporting document", $"docs.{index}.path"),
-                    Trailing(Field(form, "Description", $"docs.{index}.description", uppercase: true),
-                        ViewParts.Button("Remove", () =>
-                        {
-                            form.Set("docs", JSONValue.Array(Docs().Where((_, current) => current != index)));
-                            Rebuild();
-                        }))));
+                var key = $"docs.{index}.description";
+                var description = Input(form.Text(key), value => form.SetText(key, value), uppercase: true, example: "e.g. TRUST AMENDMENT");
+                AutomationProperties.SetName(description, "Description");
+                var remove = ViewParts.Button("Remove", () =>
+                {
+                    form.Set("docs", JSONValue.Array(Docs().Where((_, current) => current != index)));
+                    Rebuild();
+                });
+                list.Children.Add(Stack(File(form, "Supporting document", $"docs.{index}.path"),
+                    Labeled("Description", Trailing(description, remove), key: key, focus: description)));
             }
             list.Children.Add(ViewParts.Button("Add Supporting Document", () =>
             {

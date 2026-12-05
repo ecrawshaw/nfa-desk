@@ -13,8 +13,6 @@
         <Button Name="DoneRun" Content="Done" Command="{Binding EndRunCommand}" />
       </StackPanel>
     </Border>
-    <ui:InfoBar Name="NoticeBanner" DockPanel.Dock="Top" Margin="24,8" Severity="Success"
-                Message="{Binding Notice}" IsClosable="False" />
     <ui:InfoBar Name="ErrorBanner" DockPanel.Dock="Top" Margin="24,8" Severity="Error" IsClosable="False">
       <ui:InfoBar.ActionButton>
         <Button Name="DismissError" Content="Dismiss" />
@@ -26,7 +24,13 @@
       <ui:NavigationView Name="Library" PaneDisplayMode="Left" OpenPaneLength="208"
                          IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" IsSettingsVisible="False">
         <ui:NavigationView.PaneHeader>
-          <TextBlock Text="NFA Desk" Classes="subtitle" Margin="16,20,8,12" />
+          <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,16,8,12">
+            <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource AccentFillColorDefaultBrush}">
+              <ui:SymbolIcon Symbol="AllApps" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
+            </Border>
+            <TextBlock Text="NFA Desk" Classes="subtitle" VerticalAlignment="Center" />
+          </StackPanel>
         </ui:NavigationView.PaneHeader>
         <ui:NavigationView.FooterMenuItems>
           <ui:NavigationViewItem Name="SidebarPhone" Content="Open on my phone" SelectsOnInvoked="False">
@@ -52,11 +56,35 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <ProgressBar Name="RefreshProgress" Width="32" IsIndeterminate="True" IsVisible="False" />
-              <Button Name="CheckApprovals" Content="Check approvals" />
-              <Button Name="AddItems" Content="Add items" Classes="accent" />
+              <Button Name="RefreshInventoryButton" Command="{Binding RefreshCommand}"
+                      ToolTip.Tip="Refresh inventory" AutomationProperties.Name="Refresh Inventory">
+                <ui:SymbolIcon Symbol="Refresh" FontSize="16" />
+              </Button>
+              <Button Name="CheckApprovals" Content="Check approvals" AutomationProperties.Name="Check approvals">
+                <Button.ContentTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <ui:SymbolIcon Symbol="Checkmark" FontSize="16" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DataTemplate>
+                </Button.ContentTemplate>
+              </Button>
+              <Button Name="AddItems" Content="Add items" Classes="accent" AutomationProperties.Name="Add items">
+                <Button.ContentTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <ui:SymbolIcon Symbol="Add" FontSize="16" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DataTemplate>
+                </Button.ContentTemplate>
+              </Button>
               <Button Name="More" Content="…" AutomationProperties.Name="More inventory actions" />
             </StackPanel>
           </Grid>
+          <ui:InfoBar Name="NoticeBanner" DockPanel.Dock="Top" Margin="24,16,24,0" MaxWidth="1080"
+                      Severity="Success" Message="{Binding Notice}" IsClosable="False" />
           <ui:InfoBar Name="SetupBanner" DockPanel.Dock="Top" Margin="24,16,24,0" MaxWidth="1080" IsClosable="False">
             <ui:InfoBar.ActionButton>
               <Button Name="ContinueSetup" />

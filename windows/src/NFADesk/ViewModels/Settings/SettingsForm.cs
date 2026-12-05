@@ -68,6 +68,8 @@ internal sealed class SettingsForm
 
     public static string CopyKey(int index) => (index + 1).ToString(CultureInfo.InvariantCulture);
 
+    internal string? SavedTemplateName(int index) => index == 0 ? "5320.23.pdf" : baseline.At($"responsible_persons.{index}.template")?.Text;
+
     internal bool HasSavedAtfTemplate(int index, string? workspace)
     {
         if (workspace is null) return false;
@@ -75,7 +77,7 @@ internal sealed class SettingsForm
             return TemplateExists && NewTemplate.Length == 0 && File.Exists(Path.Combine(workspace, "forms", "5320.23.pdf"));
 
         var key = $"responsible_persons.{index}.template";
-        var saved = baseline.At(key)?.Text;
+        var saved = SavedTemplateName(index);
         return !string.IsNullOrWhiteSpace(saved) && saved == Text(key) && !Copies.ContainsKey(CopyKey(index)) &&
             File.Exists(Path.Combine(workspace, "forms", saved));
     }
