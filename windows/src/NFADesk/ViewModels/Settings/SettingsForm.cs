@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using NFADesk.Core;
 
 [assembly: InternalsVisibleTo("NFADesk.Tests")]
+[assembly: InternalsVisibleTo("Screenshots")]
 
 namespace NFADesk.ViewModels.Settings;
 
