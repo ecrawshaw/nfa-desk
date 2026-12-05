@@ -20,14 +20,14 @@ public sealed partial class SetupWizardView : UserControl
     private readonly SettingsForm form = new();
     private readonly SettingsFields fields;
     private readonly CleoCopyRows cleoCopies;
-    private readonly HashSet<SetupStep> attempted = [];
     private readonly Dictionary<string, SelectableTextBlock> documentStatus = [];
     private readonly ScrollViewer scroll = new() { Padding = new Thickness(0, 0, 16, 0) };
     private readonly StackPanel rail = Stack();
     private readonly StackPanel footer = Stack();
     private readonly StackPanel heading = Stack();
-    private readonly StackPanel errors = Stack();
     private readonly InfoBar error = ViewParts.Notice(InfoBarSeverity.Error);
+    private SetupStep? checkEditStep;
+    private bool showStepErrors;
     private readonly Button later;
     private CancellationTokenSource? pendingValidation;
     private SetupStep? renderedStep;
@@ -79,15 +79,13 @@ public sealed partial class SetupWizardView : UserControl
 
         heading.Margin = new Thickness(0, 0, 0, 12);
         DockPanel.SetDock(heading, Dock.Top);
-        var stepErrors = new ScrollViewer { Content = errors, MaxHeight = 150 };
-        DockPanel.SetDock(stepErrors, Dock.Bottom);
         footer.Margin = new Thickness(0, 12, 0, 0);
         DockPanel.SetDock(footer, Dock.Bottom);
         var card = ViewParts.Card(scroll);
         card.VerticalAlignment = VerticalAlignment.Top;
         var content = new DockPanel
         {
-            Classes = { "page" }, Margin = new Thickness(24, 16, 24, 24), Children = { heading, footer, stepErrors, card }
+            Classes = { "page" }, Margin = new Thickness(24, 16, 24, 24), Children = { heading, footer, card }
         };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("228,*") };
         layout.Children.Add(ViewParts.Card(sidebar, 0));
@@ -152,6 +150,7 @@ public sealed partial class SetupWizardView : UserControl
     private void ShowStep()
     {
         selectedPerson = 0;
+        showStepErrors = false;
         localError = form.Error = null;
         Render();
         if (Step == SetupStep.Check) _ = CheckSetupAsync();
@@ -167,9 +166,10 @@ public sealed partial class SetupWizardView : UserControl
             (destination != SetupStep.Practice || Draft.Done.Contains(SetupStep.Check))
     };
 
-    private void Navigate(SetupStep destination)
+    private void Navigate(SetupStep destination, bool changeAnswer = false)
     {
         if (Locked || !CanVisit(destination) || destination == Step) return;
+        checkEditStep = changeAnswer ? destination : null;
         Draft.Step = destination;
         Stash();
         if (renderedStep != Step) ShowStep();
@@ -323,6 +323,7 @@ public sealed partial class SetupWizardView : UserControl
         CancelValidation();
         working = true;
         lastCheckPassed = false;
+        localError = null;
         UpdateStatus();
         try
         {
@@ -341,17 +342,20 @@ public sealed partial class SetupWizardView : UserControl
     {
         if (!CanAdvance()) return;
         var step = Step;
-        attempted.Add(step);
         localError = null;
         CancelValidation();
         if (step == SetupStep.Disclaimer && !form.Exists && !form.Accepted)
         {
             localError = "Accept the disclaimer to continue.";
-            UpdateStatus();
+            ShowContinueErrors();
             return;
         }
 
-        if (step is >= SetupStep.WhoFiles and <= SetupStep.Options && !await ValidateStepAsync(step)) return;
+        if (step is >= SetupStep.WhoFiles and <= SetupStep.Options && !await ValidateStepAsync(step))
+        {
+            ShowContinueErrors();
+            return;
+        }
         if (step == SetupStep.Check)
         {
             await CheckSetupAsync();
@@ -360,7 +364,7 @@ public sealed partial class SetupWizardView : UserControl
                 model.SetupChecks.Any(check => check.Level == "fail") || form.Problems.Length != 0)
             {
                 localError = "Fix the items that block filing before continuing.";
-                UpdateStatus();
+                ShowContinueErrors();
                 return;
             }
         }
@@ -376,8 +380,9 @@ public sealed partial class SetupWizardView : UserControl
                 model.Section = Section.Inventory;
             }
         }
-        else if (step.Next(Individual) is { } next)
+        else if ((checkEditStep == step ? SetupStep.Check : step.Next(Individual)) is { } next)
         {
+            checkEditStep = null;
             Draft.Step = next;
             Stash();
             if (renderedStep != Step) ShowStep();
@@ -393,10 +398,8 @@ public sealed partial class SetupWizardView : UserControl
             var valid = await form.ValidateAsync(model);
             if (!Current || form.Error is not null || form.Validation.Errors.Any(message => Target(message) == step)) return false;
             if (step == SetupStep.Documents && form.Validation.Documents.Any(document => document.Level is not ("ok" or "warn")))
-                localError = "Resolve the document problems before continuing.";
-            if (step == SetupStep.Eligibility && !form.EligibilityComplete)
-                localError = "Answer every question No before continuing. A Yes answer stops the helper.";
-            if (localError is not null) return false;
+                return false;
+            if (step == SetupStep.Eligibility && !form.EligibilityComplete) return false;
             if (!valid || !form.Exists && !form.Accepted) return true;
             await form.SaveAsync(model);
             Stash();

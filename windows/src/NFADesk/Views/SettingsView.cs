@@ -223,7 +223,7 @@ public sealed class SettingsView : UserControl
         if (form.IsTrust)
         {
             var trust = Stack(Field(form, "Trust name", "trust.name"),
-                Note("Exactly as on the trust document"), Field(form, "Your title", "responsible_persons.0.title"), TemplateSection());
+                Field(form, "Your title", "responsible_persons.0.title"), TemplateSection());
             body.Children.Add(SectionCard("Trust", "Trust name, title and signed template", Symbol.ProtectedDocument, trust));
             body.Children.Add(SectionCard("Other responsible persons",
                 ViewParts.Count(Math.Max(0, form.People.Count - 1), "other responsible person"), Symbol.Contact, PeopleSection()));
@@ -394,7 +394,7 @@ public sealed class SettingsView : UserControl
         UpdateCount();
         return Group("Firearm", Field(form, "Model", "firearm.model"),
             Field(form, "Default overall length (inches)", "firearm.overall_length"),
-            Labeled("Description", description), count);
+            Labeled("Description", description, "Use the description shown on your form."), count);
     }
 
     private Control PeopleSection()

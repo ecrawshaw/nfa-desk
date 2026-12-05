@@ -1,9 +1,12 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
@@ -13,6 +16,22 @@ namespace NFADesk.Views;
 
 internal sealed class SettingsFields(Control host, MainViewModel model, Action<string> showError)
 {
+    internal sealed class ErrorField(string key, Control input) : StackPanel
+    {
+        private readonly TextBlock message = ViewParts.TextOf(new TextBlock { IsVisible = false }, null, "error-text");
+
+        public string Key => key;
+        public Control Input => input;
+
+        public void ShowErrors(IEnumerable<string> errors)
+        {
+            if (!Children.Contains(message)) Children.Add(message);
+            message.Text = string.Join("\n", errors);
+            message.IsVisible = message.Text.Length > 0;
+            AutomationProperties.SetHelpText(Input, message.IsVisible ? message.Text : null);
+        }
+    }
+
     public static StackPanel Stack(params Control[] children)
     {
         var panel = new StackPanel { Spacing = 8 };
@@ -49,15 +68,21 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         return new DockPanel { Children = { tail, main } };
     }
 
-    public static Control Labeled(string title, Control field)
+    public static Control Labeled(string title, Control field, string? hint = null, string? key = null, Control? focus = null)
     {
-        AutomationProperties.SetName(field, title);
-        return new StackPanel { Spacing = 4, Children = { ViewParts.BodyStrong(title), field } };
+        if (focus is null) AutomationProperties.SetName(field, title);
+        var row = key is null ? new StackPanel() : new ErrorField(key, focus ?? field);
+        row.Spacing = 4;
+        row.Children.Add(ViewParts.BodyStrong(title));
+        if (hint is not null) row.Children.Add(Note(hint));
+        row.Children.Add(field);
+        return row;
     }
 
-    public static TextBox Input(string value, Action<string> change, bool uppercase = false, bool multiline = false)
+    public static TextBox Input(string value, Action<string> change, bool uppercase = false, bool multiline = false,
+        string? example = null, Func<string, string>? normalize = null, Func<string, string>? store = null)
     {
-        var input = new TextBox { Text = value, AcceptsReturn = multiline, MinWidth = 100 };
+        var input = new TextBox { Text = value, AcceptsReturn = multiline, MinWidth = 100, Watermark = example };
         if (multiline)
         {
             input.MinHeight = 80;
@@ -75,16 +100,43 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
                 input.CaretIndex = Math.Min(caret, normalized.Length);
                 return;
             }
-            change(normalized);
+            change((store ?? normalize)?.Invoke(normalized) ?? normalized);
+        };
+        if (normalize is not null) input.LostFocus += (_, _) =>
+        {
+            var normalized = normalize(input.Text ?? "");
+            input.Text = normalized;
+            if (store is not null) change(store(normalized));
         };
         return input;
     }
 
-    public static Control Field(string title, Func<string> get, Action<string> set, bool uppercase = false) =>
-        Labeled(title, Input(get(), set, uppercase));
+    public static Control Field(string title, Func<string> get, Action<string> set, bool uppercase = false,
+        string? key = null, string? hint = null, string? example = null, Func<string, string>? normalize = null) =>
+        Labeled(title, Input(get(), set, uppercase, example: example, normalize: normalize), hint, key);
 
-    public static Control Field(SettingsForm form, string title, string path, bool uppercase = false) =>
-        Field(title, () => form.Text(path), value => form.SetText(path, value), uppercase);
+    public static Control Field(SettingsForm form, string title, string path, bool uppercase = false)
+    {
+        (string? Hint, string? Example) copy = path switch
+        {
+            "trust.name" => ("As printed on the trust, e.g. DOE FAMILY TRUST", null),
+            "files.trust_document_desc" => (null, "e.g. SIGNED TRUST"),
+            "cleo.department" => (null, "e.g. OAK COUNTY SHERIFF'S OFFICE"),
+            "cleo.official" => (null, "e.g. JOHN SMITH"),
+            "cleo.title" => (null, "e.g. SHERIFF"),
+            "cleo.address.street" => (null, "e.g. 125 OAK ST"),
+            "cleo.address.zip" => ("5 digits, e.g. 30301, or ZIP+4", null),
+            "cleo.address.city" => (null, "e.g. SPRINGFIELD"),
+            "cleo.address.county" => ("Leave off “County,” e.g. FULTON", null),
+            "individual.upin" => ("If you have one, e.g. A1B2C3", null),
+            "firearm.model" => (null, "e.g. N/A"),
+            "firearm.overall_length" => (null, "e.g. 12"),
+            "responsible_persons.0.title" => (null, "e.g. TRUSTEE"),
+            _ => (null, "e.g. TRUST AMENDMENT")
+        };
+        return Field(title, () => form.Text(path), value => form.SetText(path, value), uppercase, path, copy.Hint, copy.Example,
+            normalize: path == "cleo.address.zip" ? SetupInput.Zip : null);
+    }
 
     public static CheckBox Toggle(string title, bool value, Action<bool> change)
     {
@@ -94,7 +146,8 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         return box;
     }
 
-    public static Control Picker(string title, string current, IEnumerable<string> choices, Action<string> set)
+    public static Control Picker(string title, string current, IEnumerable<string> choices, Action<string> set,
+        string? hint = null, string? key = null)
     {
         var placeholder = title == "Suffix" ? "(none)" : "Choose…";
         var items = choices.Where(choice => choice.Length != 0).Distinct().ToList();
@@ -105,7 +158,45 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         {
             if (picker.SelectedIndex >= 0) set(picker.SelectedIndex == 0 ? "" : (string)picker.SelectedItem!);
         };
-        return Labeled(title, picker);
+        return Labeled(title, picker, hint, key);
+    }
+
+    private static Control StateField(string title, string current, string[] states, Action<string> set, string? key)
+    {
+        var input = Input(SetupInput.State(current), set, example: "e.g. GA", normalize: SetupInput.State,
+            store: SetupInput.StateName);
+        var list = new ListBox { ItemsSource = states, MaxHeight = 280, MinWidth = 210 };
+        var flyout = new Flyout { Content = list, Placement = PlacementMode.BottomEdgeAlignedRight };
+        var choose = new DropDownButton
+        {
+            Flyout = flyout, Padding = new Thickness(8)
+        };
+        AutomationProperties.SetName(choose, $"Choose {title.ToLowerInvariant()}");
+        void Select(string name)
+        {
+            input.Text = SetupInput.State(name);
+            flyout.Hide();
+            input.Focus();
+        }
+        flyout.Opened += (_, _) =>
+        {
+            list.SelectedItem = SetupInput.StateName(input.Text ?? "");
+            list.Focus();
+        };
+        list.KeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Enter || list.SelectedItem is not string name) return;
+            args.Handled = true;
+            Select(name);
+        };
+        list.AddHandler(InputElement.PointerReleasedEvent, (_, args) =>
+        {
+            if (args.Source is Visual visual &&
+                visual.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.Content is string name)
+                Select(name);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        input.InnerRightContent = choose;
+        return Labeled(title, input, "Use a name or abbreviation, e.g. Georgia or GA", key);
     }
 
     public static Control Segments(string title, string current, (string Label, string Value)[] choices, Action<string> set)
@@ -124,12 +215,17 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
 
     public static Control Applicant(SettingsForm form, string title, Action refresh) =>
         Labeled(title, Segments(title, form.IsTrust ? "trust" : "individual", [("Trust", "trust"), ("Individual", "individual")],
-            value => { form.SetText("applicant_type", value); refresh(); }));
+            value => { form.SetText("applicant_type", value); refresh(); }), "Choose Trust if your trust is the applicant.");
 
-    public static Control Question(SettingsForm form, string path, SettingsOptions.Question question, Action update) =>
-        Stack(ViewParts.Text($"{question.Id}  {question.Text}"),
-            Segments(question.Id, form.Answer(path, question.Id), [("No", "No"), ("Yes", "Yes")],
-                value => { form.Answer(path, question.Id, value); update(); }));
+    public static Control Question(SettingsForm form, string path, SettingsOptions.Question question, Action update)
+    {
+        var choices = (StackPanel)Segments(question.Id, form.Answer(path, question.Id), [("No", "No"), ("Yes", "Yes")],
+            value => { form.Answer(path, question.Id, value); update(); });
+        return new ErrorField($"{path}.{question.Id}", choices.Children[0])
+        {
+            Spacing = 4, Children = { ViewParts.Text($"{question.Id}  {question.Text}"), choices }
+        };
+    }
 
     public async Task<string?> PickFileAsync(string[] extensions, string title = "Choose a file")
     {
@@ -174,10 +270,10 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
     }
 
     public Control File(SettingsForm form, string title, string path, params string[] extensions) =>
-        File(title, () => form.Text(path), value => form.SetText(path, value), extensions);
+        File(title, () => form.Text(path), value => form.SetText(path, value), extensions, key: path);
 
     public Control File(string title, Func<string> get, Action<string> set, string[] extensions,
-        Func<string, Task>? chosen = null, TextBlock? validation = null, Func<Task<string?>>? pick = null)
+        Func<string, Task>? chosen = null, TextBlock? validation = null, Func<Task<string?>>? pick = null, string? key = null)
     {
         var show = ViewParts.Button("Show", () => Reveal(get()));
         var file = ViewParts.BodyStrong(null);
@@ -217,8 +313,16 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         var edit = new Button { Content = "…" };
         AutomationProperties.SetName(edit, $"Edit path for {title}");
         ToolTip.SetTip(edit, "Edit path…");
+        var (hint, example) = extensions.FirstOrDefault() switch
+        {
+            "jpg" => ("JPG or PNG", "passport-photo.jpg"),
+            "eft" => ("EFT file", "fingerprints.eft"),
+            "pdf" when title.Contains("trust", StringComparison.OrdinalIgnoreCase) => ("PDF", "signed-trust.pdf"),
+            "pdf" => ("PDF", "signed-5320-23.pdf"),
+            _ => ("", "trust-amendment.pdf")
+        };
         var flyout = new Flyout();
-        var input = new TextBox { Watermark = "Enter a file path", MinWidth = 280 };
+        var input = new TextBox { Watermark = $@"e.g. C:\Documents\{example}", MinWidth = 280 };
         AutomationProperties.SetName(input, title);
         var apply = AsyncButton("Apply", async () =>
         {
@@ -229,45 +333,78 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         flyout.Opening += (_, _) => { input.Text = ""; ToolTip.SetTip(input, get()); };
         flyout.Opened += (_, _) => input.Focus();
         edit.Flyout = flyout;
-        return Labeled(title, Trailing(chip, choose, show, edit));
+        AutomationProperties.SetName(choose, $"Choose {title}");
+        return Labeled(title, Trailing(chip, choose, show, edit),
+            hint.Length > 0 ? $"{hint}, e.g. {example}" : $"For example, {example}", key, choose);
     }
 
-    public Control Person(Func<JSONValue> get, Action<JSONValue> set, SettingsOptions options, bool full)
+    public Control Person(Func<JSONValue> get, Action<JSONValue> set, SettingsOptions options, bool full,
+        string? prefix = null, bool sections = false)
     {
         string Read(string path) => get().At(path)?.Text ?? "";
         void Write(string path, string text) => set(get().Set(path, JSONValue.String(text)));
-        Control PersonField(string title, string path, bool uppercase = false) =>
-            Field(title, () => Read(path), value => Write(path, value), uppercase);
-        Control PersonPicker(string title, string path, string[] choices) =>
-            Picker(title, Read(path), choices, value => Write(path, value));
+        string? Key(string path) => prefix is null ? null : $"{prefix}.{path}";
+        Control PersonField(string title, string path, string? example = null, bool uppercase = false,
+            string? hint = null, Func<string, string>? normalize = null) =>
+            Field(title, () => Read(path), value => Write(path, value), uppercase, Key(path), hint, example, normalize);
+        Control PersonPicker(string title, string path, string[] choices, string hint) =>
+            Picker(title, Read(path), choices, value => Write(path, value), hint, Key(path));
+        Control PersonState(string title, string path) =>
+            StateField(title, Read(path), options.States, value => Write(path, value), Key(path));
 
         var body = Stack();
         if (full)
-            body.Children.AddRange([PersonField("Title", "title"), PersonField("First name", "first_name"),
-                PersonField("Middle name", "middle_name"), PersonField("Last name", "last_name"),
-                PersonPicker("Suffix", "suffix", options.Suffixes), PersonField("Email", "email")]);
-        body.Children.AddRange([PersonField("Date of birth (MM/DD/YYYY)", "dob"),
-            PersonPicker("Sex", "sex", options.Sexes)]);
+        {
+            Control[] name =
+            [
+                PersonField("Title", "title", "e.g. TRUSTEE"), PersonField("First name", "first_name", "e.g. JANE"),
+                PersonField("Middle name", "middle_name", "e.g. MARIE"), PersonField("Last name", "last_name", "e.g. DOE"),
+                PersonPicker("Suffix", "suffix", options.Suffixes, "If part of your name, e.g. Jr."),
+                PersonField("Email", "email", "e.g. jane.doe@example.com")
+            ];
+            if (sections)
+            {
+                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto") };
+                for (var index = 0; index < name.Length; index++)
+                {
+                    Grid.SetColumn(name[index], index % 2 * 2);
+                    Grid.SetRow(name[index], index / 2);
+                    name[index].Margin = new Thickness(0, 0, 0, 8);
+                    grid.Children.Add(name[index]);
+                }
+                body.Children.Add(Group("Name and contact", grid));
+            }
+            else body.Children.AddRange(name);
+        }
+        var birthDetails = sections ? Group("Birth and citizenship") : body;
+        birthDetails.Children.AddRange([PersonField("Date of birth", "dob", hint: "MM/DD/YYYY, e.g. 04/15/1980",
+                normalize: value => SetupInput.Date(value, DateTime.Today.Year)),
+            PersonPicker("Sex", "sex", options.Sexes, "Choose the entry on your documents, e.g. Female.")]);
         var races = Stack();
         foreach (var race in options.Races)
             races.Children.Add(Toggle(race, SettingsForm.Races(get().At("race")).Contains(race),
                 selected => set(SettingsForm.SetRace(get(), race, selected))));
-        body.Children.Add(Labeled("Race / ethnicity", races));
+        birthDetails.Children.Add(Labeled("Race / ethnicity", races, "Choose all that apply, e.g. Asian.",
+            Key("race"), races.Children.FirstOrDefault()));
         var birth = new ContentControl();
         void ShowBirth(bool us) => birth.Content = us
-            ? PersonPicker("State of birth", "place_of_birth.state", options.States)
-            : PersonField("Country of birth", "place_of_birth.country", uppercase: true);
+            ? PersonState("State of birth", "place_of_birth.state")
+            : PersonField("Country of birth", "place_of_birth.country", "e.g. CANADA", uppercase: true);
         var bornInUs = SettingsForm.BornInUs(get());
         ShowBirth(bornInUs);
-        body.Children.AddRange([Toggle("Born in the US", bornInUs, us =>
+        birthDetails.Children.AddRange([Note("Check if born in the U.S., including D.C."), Toggle("Born in the US", bornInUs, us =>
         {
             set(SettingsForm.SetBirthMode(get(), us));
             ShowBirth(us);
         }), birth]);
+        if (sections) body.Children.Add(birthDetails);
+        var address = sections ? Group("Home address") : body;
         if (full)
-            body.Children.AddRange([PersonField("Home street", "home_address.street"), PersonField("Home ZIP", "home_address.zip"),
-                PersonField("Home city", "home_address.city")]);
-        body.Children.Add(PersonPicker("State of residence", "home_address.state", options.States));
+            address.Children.AddRange([PersonField("Home street", "home_address.street", "e.g. 128 MAPLE AVE"),
+                PersonField("Home ZIP", "home_address.zip", hint: "5 digits, e.g. 30301, or ZIP+4", normalize: SetupInput.Zip),
+                PersonField("Home city", "home_address.city", "e.g. SPRINGFIELD")]);
+        address.Children.Add(PersonState("State of residence", "home_address.state"));
+        if (sections) body.Children.Add(address);
         return body;
     }
 
@@ -275,25 +412,27 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         Field(form, "Department", "cleo.department"), Field(form, "Official", "cleo.official"),
         Field(form, "Title", "cleo.title"), Field(form, "Street", "cleo.address.street"),
         Field(form, "ZIP", "cleo.address.zip"), Field(form, "City", "cleo.address.city"),
-        Field(form, "County (without County)", "cleo.address.county"),
-        Picker("State", form.Text("cleo.address.state"), form.Options.States, state => form.SetText("cleo.address.state", state)));
+        Field(form, "County", "cleo.address.county"),
+        StateField("State", form.Text("cleo.address.state"), form.Options.States,
+            state => form.SetText("cleo.address.state", state), "cleo.address.state"));
 
     public Control Options(SettingsForm form) => Stack(FilingOptions(form), BackupFolder(form));
 
     public static Control FilingOptions(SettingsForm form)
     {
-        CheckBox Flag(string title, string key) => Toggle(title, form.Flag(key),
-            value => form.Set(key, JSONValue.Bool(value)));
+        Control Flag(string title, string key, string hint) => Stack(Toggle(title, form.Flag(key),
+            value => form.Set(key, JSONValue.Bool(value))), Note(hint));
         return Stack(
-            Flag("Put the serial in eForms' Internal Control Number (makes the dashboard searchable by serial)", "icn_serial"),
-            Flag("Make the CLEO packet right after each batch (off: Advanced > Make CLEO packets, for several batches)", "cleo_packet_after_batch"),
-            Flag("Check for new versions", "update_check"));
+            Flag("Put the serial in the eForms Internal Control Number", "icn_serial", "Search eForms by serial, e.g. DEMO-001."),
+            Flag("Make a CLEO packet after each batch", "cleo_packet_after_batch", "Leave off to combine batches in Settings > Advanced."),
+            Flag("Check for new versions", "update_check", "Turn on for app update alerts."));
     }
 
     public Control BackupFolder(SettingsForm form)
     {
         var backup = Input(form.Text("backup_folder"), value => form.SetText("backup_folder", value));
-        return Labeled("Backup folder (optional: a USB drive or cloud folder)", Trailing(backup, AsyncButton("Choose…", async () =>
+        AutomationProperties.SetName(backup, "Backup folder");
+        return Labeled("Backup folder (optional)", Trailing(backup, AsyncButton("Choose…", async () =>
             {
                 if (TopLevel.GetTopLevel(host) is not { } window) return;
                 try
@@ -305,7 +444,7 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
                     if (folders.FirstOrDefault()?.TryGetLocalPath() is { } folder) backup.Text = folder;
                 }
                 catch (Exception ex) { showError(ex.Message); }
-            })));
+            })), @"Use a USB drive or cloud folder, e.g. E:\NFA Desk Backup", "backup_folder", backup);
     }
 
     public Control SupportingDocuments(SettingsForm form)

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Styling;
@@ -57,7 +58,7 @@ internal static class Shots
         settings.ConfigureHost(settingsWindow);
         settingsWindow.Show();
         await Shot(settingsWindow, "10-settings", settle: 5000);
-        foreach (var section in new[] { "Documents", "Advanced" })
+        foreach (var section in new[] { "You", "CLEO", "Documents", "Advanced" })
         {
             var card = settingsWindow.GetVisualDescendants().OfType<SettingsExpander>()
                 .Single(expander => (expander.Header as TextBlock)?.Text == section);
@@ -76,7 +77,8 @@ internal static class Shots
         await Sheet(new RunPreview(), "15-run-preview", 1280, 820);
 
         model.ShowSetupWizard = true;
-        foreach (var step in new[] { SetupStep.Disclaimer, SetupStep.WhoFiles, SetupStep.You, SetupStep.Documents, SetupStep.Cleo, SetupStep.Check })
+        foreach (var step in new[] { SetupStep.Disclaimer, SetupStep.WhoFiles, SetupStep.You, SetupStep.OtherPeople,
+                     SetupStep.Documents, SetupStep.Eligibility, SetupStep.Cleo, SetupStep.Options, SetupStep.Check })
         {
             var button = await WaitForButton(main, candidate => candidate.Content is string text &&
                 (text.StartsWith($"{(int)step}    ") || text == $"✓    {step.Title()}"));
@@ -84,10 +86,42 @@ internal static class Shots
             if (step == SetupStep.Check)
                 await WaitForButton(main, candidate => Equals(candidate.Content, "Check again"));
             await Shot(main, $"20-setup-{(int)step:00}-{step.ToString().ToLowerInvariant()}");
+            if (step == SetupStep.You) await DateErrorShots(main);
+            if (step == SetupStep.Check)
+            {
+                var documents = await WaitForButton(main, candidate => AutomationProperties.GetName(candidate) == "Change Documents");
+                ScrollTo(documents);
+                await Shot(main, "21-setup-check-documents");
+                var checkAgain = await WaitForButton(main, candidate => Equals(candidate.Content, "Check again"));
+                ScrollTo(checkAgain);
+                await Shot(main, "21-setup-check-results");
+            }
         }
         main.Close();
         foreach (var failure in Failures) Console.Error.WriteLine(failure);
         return Failures.Count == 0;
+    }
+
+    private static async Task DateErrorShots(Window main)
+    {
+        var date = main.GetVisualDescendants().OfType<TextBox>()
+            .Single(input => AutomationProperties.GetName(input) == "Date of birth");
+        var original = date.Text;
+        date.Text = "4/31/80";
+        var advance = await WaitForButton(main, button => Equals(button.Content, "Continue"));
+        advance.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var link = await WaitForButton(main, button => button is HyperlinkButton &&
+            button.Content is TextBlock { Text: { } message } && message.Contains("04/15/1980"));
+        await Shot(main, "21-setup-error-summary");
+        link.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Shot(main, "21-setup-date-error");
+        date.Text = original;
+    }
+
+    private static void ScrollTo(Control target)
+    {
+        if (target.FindAncestorOfType<ScrollViewer>() is { } viewer && target.TranslatePoint(default, viewer) is { } point)
+            viewer.Offset = new Vector(viewer.Offset.X, viewer.Offset.Y + point.Y - 16);
     }
 
     private static async Task<Button> WaitForButton(Window window, Func<Button, bool> matches)

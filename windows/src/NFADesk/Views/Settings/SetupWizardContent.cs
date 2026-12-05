@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -36,7 +37,18 @@ public sealed partial class SetupWizardView
             rail.Children.Add(button);
         }
         heading.Children.Clear();
-        heading.Children.AddRange([Note($"STEP {(int)Step} OF 12"), ViewParts.Title(Step.Title()), Note(Subtitle()), error]);
+        heading.Children.AddRange([Note($"STEP {(int)Step} OF 12"), ViewParts.Title(Step switch
+        {
+            SetupStep.WhoFiles => "Who is filing?",
+            SetupStep.You => "What are your details?",
+            SetupStep.OtherPeople => "Who else is a responsible person?",
+            SetupStep.Documents => "Which documents will you use?",
+            SetupStep.Eligibility => "How do you answer these questions?",
+            SetupStep.Cleo => "Who will receive the CLEO copy?",
+            SetupStep.Options => "Which options do you want?",
+            SetupStep.Check => "Check your answers",
+            _ => Step.Title()
+        }), Note(Subtitle()), error]);
 
         var previous = Step.Previous(Individual);
         footer.Children.Clear();
@@ -52,9 +64,10 @@ public sealed partial class SetupWizardView
         documentCleoRow = null;
         defaults = null;
         updateEligibility = null;
-        scroll.Content = Step >= SetupStep.Disclaimer && !form.Loaded
-            ? working ? Note("Reading helper settings…") : AsyncButton("Read settings again", PrepareFormAsync)
-            : StepContent();
+        if (Step >= SetupStep.Disclaimer && !form.Loaded)
+            scroll.Content = working ? Note("Reading helper settings…") : AsyncButton("Read settings again", PrepareFormAsync);
+        else
+            scroll.Content = Stack(NewStepError(), StepContent());
         scroll.Offset = offset;
         UpdateStatus();
     }
@@ -85,11 +98,8 @@ public sealed partial class SetupWizardView
             scroll.IsEnabled = true;
         if (advance is not null) advance.IsEnabled = CanAdvance();
         if (back is not null) back.IsEnabled = !Locked;
-        ViewParts.ShowNotice(error, model.SetupDraftError ?? localError ?? form.Error ?? model.Error);
-        errors.Children.Clear();
-        if (attempted.Contains(Step) && Step != SetupStep.Check)
-            foreach (var problem in form.Validation.Errors.Where(problem => Target(problem) == Step))
-                errors.Children.Add(ViewParts.Notice(InfoBarSeverity.Error, problem));
+        ViewParts.ShowNotice(error, model.SetupDraftError ?? (showStepErrors ? null : form.Error) ??
+            (showStepErrors && Step is SetupStep.Check or SetupStep.Disclaimer ? null : localError) ?? model.Error);
         if (defaults is not null) defaults.IsVisible = form.Validation.Errors.Any(problem => Target(problem) == SetupStep.Options);
         foreach (var (key, label) in documentStatus)
         {
@@ -100,6 +110,7 @@ public sealed partial class SetupWizardView
             label.Classes.Set("warning-text", result is not null && result.Level != "ok");
         }
         updateEligibility?.Invoke();
+        UpdateStepErrors();
         UpdateProgress();
         if (Step == SetupStep.Install) UpdateInstaller();
     }
@@ -116,7 +127,7 @@ public sealed partial class SetupWizardView
         SetupStep.Eligibility => "Read every question and choose Yes or No.",
         SetupStep.Cleo => "Review your notification recipient. Nothing is sent here.",
         SetupStep.Options => "Choose your backup and update preferences.",
-        SetupStep.Check => "A final check before your first practice run.",
+        SetupStep.Check => "Review what you entered, then check that setup is ready.",
         _ => "See how the filing flow works. Practice never submits."
     };
 
@@ -162,7 +173,8 @@ public sealed partial class SetupWizardView
     {
         var accept = Toggle("I understand and accept", form.Accepted, form.Accept);
         accept.IsEnabled = !form.Exists;
-        var panel = Group("Please read and understand", Selectable(form.Options.Disclaimer), accept);
+        var panel = Group("Please read and understand", Selectable(form.Options.Disclaimer),
+            new ErrorField("disclaimer", accept) { Children = { accept } });
         if (form.Exists) panel.Children.Add(Note("Already accepted for this workspace"));
         return Stack(panel, Note(Privacy));
     }
@@ -173,14 +185,13 @@ public sealed partial class SetupWizardView
         if (form.IsTrust)
             panel.Children.Add(Group("Your trust", TemplateButton(),
                 Field(form, "Trust name", "trust.name"),
-                Note("Exactly as on the trust document. Your template can fill this in."),
                 fields.File(form, "Trust document PDF", "files.trust_document", "pdf"),
                 Field(form, "Trust document description", "files.trust_document_desc")));
         else panel.Children.Add(Note("Your name and contact details also come from your eForms account when you sign in."));
         return panel;
     }
 
-    private Control You() => Group("You · person filing", TemplateButton(), Person(0),
+    private Control You() => Stack(TemplateButton(), Person(0, sections: true),
         Field(form, "UPIN (optional)", "individual.upin"),
         Note("Review details read from your 5320.23 and fill in anything missing."));
 
@@ -201,8 +212,12 @@ public sealed partial class SetupWizardView
         if (!Locked && await fields.PickFileAsync(["pdf"]) is { } path) await ReadTemplateAsync(path, index);
     }
 
-    private Control Person(int index) => fields.Person(() => form.Person(index),
-        person => form.Set($"responsible_persons.{index}", person), form.Options, full: true);
+    private Control Person(int index, bool sections = false)
+    {
+        var prefix = $"responsible_persons.{index}";
+        return fields.Person(() => form.Person(index), person => form.Set(prefix, person),
+            form.Options, full: true, prefix, sections);
+    }
 
     private string PersonName(int index)
     {
@@ -245,7 +260,7 @@ public sealed partial class SetupWizardView
             selectedPerson = people.SelectedIndex;
             Render();
         };
-        return Labeled("Person", people);
+        return Labeled("Person", people, "Choose whose answers to review, e.g. You.");
     }
 
     private string? TemplatePath(int index)
@@ -260,10 +275,11 @@ public sealed partial class SetupWizardView
 
     private Control TemplateRow(int index)
     {
-        var text = ViewParts.Text(index == 0 && Individual ? "5320.23 template · optional for an individual" : "Signed 5320.23 template PDF");
+        var title = index == 0 && Individual ? "5320.23 template (optional)" : "Signed 5320.23 template";
         var choose = AsyncButton("Choose PDF…", () => ChooseTemplateAsync(index));
+        AutomationProperties.SetName(choose, "Choose signed 5320.23 template");
         var path = TemplatePath(index);
-        var panel = Stack(path is null ? Trailing(text, choose) : Trailing(text, choose,
+        var panel = Stack(path is null ? choose : ViewParts.Row(choose,
             AsyncButton("Read again", () => ReadTemplateAsync(path, index, replacing: false))));
         if (path is not null)
         {
@@ -272,12 +288,12 @@ public sealed partial class SetupWizardView
             panel.Children.Add(Trailing(file, ViewParts.Button("Show", () => fields.Reveal(path))));
         }
         if (form.IsTrust) panel.Children.Add(DocumentStatus($"template.{index}"));
-        return panel;
+        return Labeled(title, panel, "PDF, e.g. signed-5320-23.pdf", $"template.{index}", choose);
     }
 
     private Control DocumentRow(string title, string key, params string[] extensions) =>
         fields.File(title, () => form.Text(key), value => form.SetText(key, value), extensions,
-            validation: DocumentStatus(key));
+            validation: DocumentStatus(key), key: key);
 
     private SelectableTextBlock DocumentStatus(string key)
     {
@@ -301,8 +317,8 @@ public sealed partial class SetupWizardView
             UpdateDocumentCleoRow();
         }
         var prefix = index == 0 ? "files" : $"responsible_persons.{index}";
-        person.Children.AddRange([DocumentRow("Passport-style photo", $"{prefix}.photo", "jpg", "jpeg", "png"),
-            DocumentRow("Fingerprint card (.eft)", $"{prefix}.eft", "eft")]);
+        person.Children.Add(Group("Photo and fingerprints", DocumentRow("Passport-style photo", $"{prefix}.photo", "jpg", "jpeg", "png"),
+            DocumentRow("Fingerprint card (.eft)", $"{prefix}.eft", "eft")));
         panel.Children.Add(person);
         if (form.IsTrust) panel.Children.Add(DocumentRow("Trust document PDF", "files.trust_document", "pdf"));
         panel.Children.Add(Group("Supporting documents · optional", fields.SupportingDocuments(form)));
@@ -358,16 +374,20 @@ public sealed partial class SetupWizardView
 
     private Control Options()
     {
+        var restore = ViewParts.Button("Restore helper defaults", form.RestoreFirearmDefaults);
         defaults = Group("Defaults need attention",
             Note("Restore the helper’s defaults to continue. You can edit the model, description and overall length in Settings after setup."),
-            ViewParts.Button("Restore helper defaults", form.RestoreFirearmDefaults));
+            new ErrorField("defaults", restore) { Children = { restore } });
         return Stack(Group("Storage & updates", fields.Options(form)), defaults);
     }
 
     private Control Check()
     {
-        var panel = Stack(Trailing(ViewParts.Text(form.Exists && form.Validation.Errors.Length == 0
-            ? "Settings saved" : "Review the items below", 16, true), AsyncButton("Check again", CheckSetupAsync)));
+        var again = AsyncButton("Check again", CheckSetupAsync);
+        var panel = Stack(AnswerCards(), new ErrorField("checks", again)
+        {
+            Children = { Trailing(ViewParts.Subtitle("Setup checks"), again) }
+        }, Note(form.Exists && form.Validation.Errors.Length == 0 ? "Settings saved" : "Review the items below"));
         foreach (var problem in form.Validation.Errors) panel.Children.Add(CheckRow(problem, "", false, Target(problem)));
         if (!form.EligibilityComplete)
             panel.Children.Add(CheckRow("Eligibility", form.EligibilityYes ? "An answer is Yes. Stop here." :
@@ -383,7 +403,7 @@ public sealed partial class SetupWizardView
     {
         var action = okay ? null : ViewParts.Button("Fix", () => Navigate(destination));
         return ViewParts.Notice(okay ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-            detail.Length == 0 ? null : detail, label, action);
+            detail.Length == 0 ? null : SafeAnswer(detail), SafeAnswer(label), action);
     }
 
     private Control Practice()
