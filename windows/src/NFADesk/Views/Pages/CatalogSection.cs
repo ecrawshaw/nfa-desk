@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 using Avalonia.VisualTree;
 using NFADesk.ViewModels;
 
@@ -80,9 +80,7 @@ internal sealed class CatalogSection<T> : UserControl where T : class
         {
             if (request != generation) return;
             results.Children.Clear();
-            var error = ViewParts.Text(ex.Message);
-            error.Foreground = Brushes.IndianRed;
-            results.Children.Add(error);
+            results.Children.Add(ViewParts.Notice(InfoBarSeverity.Error, ex.Message));
         }
         finally
         {

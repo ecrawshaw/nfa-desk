@@ -36,11 +36,7 @@ public sealed class PromptCard : UserControl
             body.Children.Add(LibraryParts.Across(message, cancel));
         }
         if (prompt.Error is { } error)
-        {
-            var text = ViewParts.Text(error);
-            text.Foreground = Brushes.IndianRed;
-            body.Children.Add(text);
-        }
+            body.Children.Add(FilingControls.ErrorNotice(error));
 
         editor = prompt.Kind switch
         {
@@ -51,14 +47,7 @@ public sealed class PromptCard : UserControl
             _ => new TextPrompt(prompt, session)
         };
         body.Children.Add(editor);
-        Content = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#5C52C9"), 0.08),
-            BorderBrush = new SolidColorBrush(Colors.Gray, 0.25),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(18),
-            Child = body
-        };
+        Content = ViewParts.Card(body);
         Focusable = true;
         if (prompt.Deliberate && prompt.Kind == Confirm)
             AddHandler(KeyDownEvent, (_, e) =>

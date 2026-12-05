@@ -64,9 +64,9 @@ public sealed class RunModeView : UserControl
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("218,1,*,1,270") };
         AddColumn(body, 0, SessionColumn());
-        AddColumn(body, 1, new Border { Background = RunParts.Line });
+        AddColumn(body, 1, new Border { Classes = { "rule" } });
         AddColumn(body, 2, CenterColumn());
-        AddColumn(body, 3, new Border { Background = RunParts.Line });
+        AddColumn(body, 3, new Border { Classes = { "rule" } });
         AddColumn(body, 4, ActivityColumn());
 
         var header = TopBar();
@@ -151,7 +151,7 @@ public sealed class RunModeView : UserControl
         actions.VerticalAlignment = VerticalAlignment.Center;
         return new Border
         {
-            Background = RunParts.Panel, Padding = new Thickness(22, 11),
+            Classes = { "surface" }, Padding = new Thickness(24, 12),
             Child = RunParts.Right(RunParts.Text($"▷  {run.Kind.Title()}", 16, true), actions)
         };
     }
@@ -171,7 +171,7 @@ public sealed class RunModeView : UserControl
         sessionRows.Margin = new Thickness(12, 0, 12, 12);
         return new Border
         {
-            Background = RunParts.Panel,
+            Classes = { "surface" },
             Child = new DockPanel { Children = { summary, RunParts.Scroll(sessionRows) } }
         };
     }
@@ -194,7 +194,7 @@ public sealed class RunModeView : UserControl
                 var row = StatusRow(icon, color, serial, text, mono: true);
                 var active = serial == state.CurrentSerial && Job.Running;
                 sessionRows.Children.Add(RunParts.Card(row, 10,
-                    active ? RunParts.BlueTint : Brushes.Transparent, active ? RunParts.Paint(0x602080E0) : null));
+                    active ? RunParts.BlueTint : Brushes.Transparent, active ? ViewParts.ThemeBrush("CardStrokeColorDefaultBrush") : null));
             }
             return;
         }
@@ -258,7 +258,7 @@ public sealed class RunModeView : UserControl
 
         liveNotes.Children.Clear();
         if ((Job.Error ?? Job.ProcessError) is { } error)
-            liveNotes.Children.Add(RunParts.Selectable(error, color: RunParts.Red));
+            liveNotes.Children.Add(FilingControls.ErrorNotice(error));
         if (Job.Progress.Groups.LastOrDefault() is { } group)
             foreach (var note in group.Notes) liveNotes.Children.Add(Note(note));
         liveNotes.IsVisible = liveNotes.Children.Count > 0;
@@ -287,13 +287,13 @@ public sealed class RunModeView : UserControl
             var complete = Job.Progress.StepComplete(step, Job.Phase);
             var active = step == state.Step && !complete;
             var markerText = RunParts.Text(complete ? "✓" : ((int)step + 1).ToString(), 12, true,
-                color: active ? Brushes.White : complete ? RunParts.Green : null, quiet: !active && !complete);
+                color: active ? ViewParts.ThemeBrush("TextOnAccentFillColorPrimaryBrush") : complete ? RunParts.Green : null, quiet: !active && !complete);
             markerText.HorizontalAlignment = HorizontalAlignment.Center;
             markerText.VerticalAlignment = VerticalAlignment.Center;
             var marker = new Border
             {
                 Width = 27, Height = 27, CornerRadius = new CornerRadius(14),
-                HorizontalAlignment = HorizontalAlignment.Center, Background = active ? RunParts.Blue : RunParts.Panel,
+                HorizontalAlignment = HorizontalAlignment.Center, Background = active ? ViewParts.ThemeBrush("AccentFillColorDefaultBrush") : RunParts.Panel,
                 Child = markerText
             };
             var title = RunParts.Text(step.Title(), 11, color: active ? RunParts.Blue : null, quiet: !active);
@@ -321,7 +321,7 @@ public sealed class RunModeView : UserControl
             card.Children.Add(RunParts.Button("Bring browser forward", Platform.BringBrowserForward, accent: true));
 
         card.Children.Add(RunParts.Text("Login, email codes, PIN and SSN stay in the browser.", 11, quiet: true));
-        return RunParts.Card(card, 22, RunParts.BlueTint, RunParts.Paint(0x602080E0));
+        return RunParts.Card(card, 22, RunParts.BlueTint, ViewParts.ThemeBrush("CardStrokeColorDefaultBrush"));
     }
 
     private Control ActivityColumn()
@@ -335,7 +335,7 @@ public sealed class RunModeView : UserControl
         DockPanel.SetDock(readBack, Dock.Bottom);
         return new Border
         {
-            Background = RunParts.Panel,
+            Classes = { "surface" },
             Padding = new Thickness(18),
             Child = new DockPanel { Children = { title, readBack, activityScroll } }
         };
@@ -381,7 +381,7 @@ public sealed class RunModeView : UserControl
     {
         var message = entry.Message;
         var color = message.Ok == false || message.Kind == "error" || message.T == "error" ? RunParts.Red
-            : message.Kind == "warn" ? RunParts.Orange : RunParts.Paint(0x88808080);
+            : message.Kind == "warn" ? RunParts.Orange : ViewParts.ThemeBrush("SystemFillColorNeutralBrush");
         var marker = new Border
         {
             Background = color, Width = 5, Height = 5, CornerRadius = new CornerRadius(3),
@@ -434,13 +434,14 @@ public sealed class RunModeView : UserControl
         if (run.Kind == RunKind.Practice)
             content.Children.Add(RunParts.Text(
                 "Nothing was submitted. Your item stays queued; any draft remains in your eForms dashboard.", quiet: true));
-        if (Job.Error is { } error) content.Children.Add(RunParts.Selectable(error, color: RunParts.Red));
+        if (Job.Error is { } error) content.Children.Add(FilingControls.ErrorNotice(error));
         if (Job.Result is { } result)
         {
             foreach (var item in result.Items) content.Children.Add(ResultItem(item));
             if (result.Packets.Length > 0) content.Children.Add(new PacketList(result.Packets, openPath));
             if (result.CleoLater > 0)
-                content.Children.Add(RunParts.Text($"{result.CleoLater} CLEO copies still need packets. Make them from CLEO packets.", color: RunParts.Orange));
+                content.Children.Add(ViewParts.Notice(FluentAvalonia.UI.Controls.InfoBarSeverity.Warning,
+                    $"{result.CleoLater} CLEO copies still need packets. Make them from CLEO packets."));
             if (run.Kind == RunKind.CleoPackets && result.Packets.Length == 0)
                 content.Children.Add(RunParts.Text("No CLEO packets were produced.", quiet: true));
         }
@@ -474,8 +475,8 @@ public sealed class RunModeView : UserControl
     private Control Diagnostics(RunPresentation state)
     {
         var content = RunParts.Stack(12, RunParts.Text("⚠  What went wrong", 16, true));
-        if (Job.Error is { } error) content.Children.Add(RunParts.Selectable(error, color: RunParts.Red));
-        if (Job.LogError is { } logError) content.Children.Add(RunParts.Selectable(logError, color: RunParts.Red));
+        if (Job.Error is { } error) content.Children.Add(FilingControls.ErrorNotice(error));
+        if (Job.LogError is { } logError) content.Children.Add(FilingControls.ErrorNotice(logError));
         if (Job.StopRequested) content.Children.Add(RunParts.Text("The run was stopped before it finished."));
         if (state.IsFiling && state.Completed.Count < run.Serials.Count)
             content.Children.Add(RunParts.Text(
@@ -498,7 +499,7 @@ public sealed class RunModeView : UserControl
         });
         reveal.IsEnabled = Job.LogPath is not null;
         content.Children.Add(reveal);
-        return RunParts.Card(content, 18, RunParts.OrangeTint, RunParts.Paint(0x60FF8C00));
+        return RunParts.Card(content, 18, RunParts.OrangeTint, ViewParts.ThemeBrush("CardStrokeColorDefaultBrush"));
     }
 
     private Control Footer()

@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 
@@ -60,18 +61,6 @@ public sealed partial class BoardView : UserControl
             Gesture = new KeyGesture(Key.F, OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control),
             Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => { search.Focus(); search.SelectAll(); })
         });
-        Get<Button>("Export").Command = model.ExportInventoryCommand;
-        Get<Button>("More").Flyout = new MenuFlyout
-        {
-            Items =
-            {
-                ViewParts.MenuItem("Check setup", () => model.ShowSetup = true),
-                ViewParts.MenuItem("Advanced…", () => model.ShowAdvanced = true),
-                ViewParts.MenuItem("Back up records", () => _ = model.BackUpAsync()),
-                new Separator(),
-                ViewParts.MenuItem("Install / repair dependencies", () => _ = model.InstallForSetupAsync())
-            }
-        };
         Get<Button>("NextAction").Click += (_, _) =>
         {
             if (model.Overview?.Configured == true) model.ShowSetup = true;
@@ -131,8 +120,9 @@ public sealed partial class BoardView : UserControl
         tableMode = showTable;
         lanes.IsVisible = !showTable;
         table.IsVisible = showTable;
-        Get<Button>("BoardMode").Classes.Set("accent", !showTable);
-        Get<Button>("TableMode").Classes.Set("accent", showTable);
+        Get<Border>("TableCard").IsVisible = showTable;
+        Get<Button>("BoardMode").Classes.Set("mode-active", !showTable);
+        Get<Button>("TableMode").Classes.Set("mode-active", showTable);
         RenderItems();
     }
 
@@ -143,9 +133,9 @@ public sealed partial class BoardView : UserControl
         var pending = items.Where(item => item.PipelineStatus == "Pending").ToArray();
         var oldest = pending.Select(item => item.FilingAge).Max();
         summary.Children.Clear();
-        summary.Children.Add(Chip($"{items.Count(i => i.PipelineStatus == "Queued")} ready to file", "#568BEC"));
-        summary.Children.Add(Chip($"{pending.Length} pending" + (oldest is int days ? $" · {days} days" : ""), "#D9944D"));
-        summary.Children.Add(Chip($"{items.Count(i => i.PipelineStatus == "Approved")} ready to build", "#43956D"));
+        summary.Children.Add(ViewParts.Chip($"{items.Count(i => i.PipelineStatus == "Queued")} ready to file", "queued"));
+        summary.Children.Add(ViewParts.Chip($"{pending.Length} pending" + (oldest is int days ? $" · {days} days" : ""), "pending"));
+        summary.Children.Add(ViewParts.Chip($"{items.Count(i => i.PipelineStatus == "Approved")} ready to build", "approved"));
         Text("Checked", model.Snapshot.Remote
             ? (model.Snapshot.Seen.Length == 0 ? "Server snapshot · not synced yet" : $"Last synced {model.Snapshot.Seen}")
             : (model.LastRefreshed is { } date ? $"Last checked {date:MMM d, h:mm tt}" : "Not checked yet"));
@@ -153,20 +143,16 @@ public sealed partial class BoardView : UserControl
         Text("Total", ViewParts.Count(items.Length, "item") + (model.TrustName.Length == 0 ? "" : $" · {model.TrustName}"));
     }
 
-    private static StackPanel Chip(string content, string color) => ViewParts.Row(
-        new Avalonia.Controls.Shapes.Ellipse
-        {
-            Width = 6, Height = 6, Fill = Brush.Parse(color), VerticalAlignment = VerticalAlignment.Center
-        }, ViewParts.Text(content, 12));
-
     private void RenderNextSteps()
     {
         var overview = model.Overview;
-        Get<Border>("NextSteps").IsVisible = overview is not null && (!overview.Configured || overview.Problems.Length > 0);
+        var next = Get<InfoBar>("NextSteps");
+        next.IsOpen = overview is not null && (!overview.Configured || overview.Problems.Length > 0);
         if (overview is null) return;
-        Text("NextTitle", overview.Configured ? "Settings need attention" : "Set up your details");
-        Text("NextText", overview.Configured ? string.Join(" · ", overview.Problems.Take(2))
-            : "Add your applicant details, responsible persons, CLEO and documents.");
+        next.Severity = overview.Configured ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        next.Title = overview.Configured ? "Settings need attention" : "Set up your details";
+        next.Message = overview.Configured ? string.Join(" · ", overview.Problems.Take(2))
+            : "Add your applicant details, responsible persons, CLEO and documents.";
         Get<Button>("NextAction").Content = overview.Configured ? "Check setup" : "Start setup";
     }
 
@@ -187,7 +173,7 @@ public sealed partial class BoardView : UserControl
         else
         {
             renderedCards.Clear();
-            var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 11 };
+            var columns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             for (var i = 0; i < Statuses.Length; i++)
             {
                 var status = Statuses[i];
@@ -204,23 +190,21 @@ public sealed partial class BoardView : UserControl
     {
         if (lanes.Content is not StackPanel columns || columns.Children.Count == 0) return;
         var count = columns.Children.Count;
-        var width = Math.Max(170, (lanes.Bounds.Width - columns.Spacing * (count - 1)) / count);
+        var width = Math.Max(168, Math.Floor((lanes.Bounds.Width - columns.Spacing * (count - 1)) / count));
         foreach (var column in columns.Children) column.Width = width;
     }
 
     private Border Lane(string status, InventoryItem[] items, string empty)
     {
-        var header = ViewParts.Row(ViewParts.Text(status, 13, true), ViewParts.Text(items.Length.ToString(), 12));
-        header.Margin = new Thickness(3, 3, 3, 10);
+        var header = LibraryParts.Across(ViewParts.BodyStrong(status), new InfoBadge { Value = items.Length });
+        header.Margin = new Thickness(0, 0, 0, 12);
         DockPanel.SetDock(header, Dock.Top);
         var cards = new StackPanel { Spacing = 8 };
         foreach (var item in items) cards.Children.Add(Card(item));
         if (items.Length == 0)
         {
-            var message = ViewParts.Text(model.Search.Length == 0 && model.Filter == "All" ? empty : "No matching items", 12);
-            message.TextAlignment = TextAlignment.Center;
-            message.Margin = new Thickness(4, 20);
-            message.Opacity = .7;
+            var message = ViewParts.Caption(model.Search.Length == 0 && model.Filter == "All" ? empty : "No matching items");
+            message.Margin = new Thickness(4, 8);
             cards.Children.Add(message);
         }
         if (status == "Queued")
@@ -230,32 +214,36 @@ public sealed partial class BoardView : UserControl
         }
         var lane = new Border
         {
-            Classes = { "lane" },
+            Classes = { "card", Tone(status) },
+            Padding = new Thickness(12),
             Child = new DockPanel
             {
                 Children = { header, new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = cards } }
             }
         };
-        lane.Classes.Set("attention", status == "Needs attention");
         return lane;
     }
 
+    private static string Tone(string status) => status == "Needs attention" ? "attention" : status.ToLowerInvariant();
+
     private Border Card(InventoryItem item)
     {
-        var heading = new StackPanel { Spacing = 4, Children =
-        {
-            new TextBlock { Text = item.Serial, FontFamily = Mono, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-            ViewParts.Text(item.DisplayModel, 12),
-            ViewParts.Text($"{item.Caliber} · {(item.Length.Length == 0 ? "—" : item.Length + "″")} OAL", 11)
-        } };
+        var serial = ViewParts.BodyStrong(item.Serial);
+        serial.FontFamily = Mono;
+        var heading = new StackPanel { Spacing = 4, Children = { serial, ViewParts.Caption(item.DisplayModel) } };
         var open = ViewParts.Button("", () => OpenDetails(item));
         open.Content = heading;
         open.HorizontalAlignment = HorizontalAlignment.Stretch;
-        open.Classes.Add("link");
+        open.Classes.AddRange(["quiet", "item-details"]);
         AutomationProperties.SetName(open, $"Details for {item.Serial}");
         var top = new DockPanel();
-        var body = new StackPanel { Spacing = 7, Children = { top } };
-        var border = new Border { Classes = { "card" }, Child = body };
+        var attributes = new WrapPanel { ItemSpacing = 4, LineSpacing = 4 };
+        if (item.Caliber.Length > 0) attributes.Children.Add(ViewParts.Chip(item.Caliber));
+        attributes.Children.Add(ViewParts.Chip(item.Length.Length == 0 ? "— OAL" : item.Length + "″ OAL"));
+        var status = ViewParts.Chip(item.PipelineStatus, Tone(item.PipelineStatus), status: true);
+        status.HorizontalAlignment = HorizontalAlignment.Left;
+        var body = new StackPanel { Spacing = 8, Children = { top, attributes, status } };
+        var border = ViewParts.Card(body, 8);
         renderedCards[item.Id] = border;
         if (item.PipelineStatus == "Queued")
         {
@@ -290,7 +278,7 @@ public sealed partial class BoardView : UserControl
     private static Button Link(string text, Action action)
     {
         var button = ViewParts.Button(text, action);
-        button.Classes.Add("link");
+        button.Classes.Add("quiet");
         return button;
     }
 
@@ -331,8 +319,8 @@ public sealed partial class BoardView : UserControl
             })
         });
         Column("Model", nameof(InventoryItem.DisplayModel), new DataGridLength(1, DataGridLengthUnitType.Star));
-        Column("Caliber", nameof(InventoryItem.Caliber), new DataGridLength(68));
-        Column("OAL", nameof(InventoryItem.Length), new DataGridLength(60));
+        Column("Caliber", nameof(InventoryItem.Caliber), new DataGridLength(88));
+        Column("OAL", nameof(InventoryItem.Length), new DataGridLength(72));
         Column("Status", nameof(InventoryItem.PipelineStatus), new DataGridLength(115));
         Column("Filed", nameof(InventoryItem.Filed), new DataGridLength(100));
         Column("Approved", nameof(InventoryItem.Approved), new DataGridLength(100));
@@ -387,8 +375,6 @@ public sealed partial class BoardView : UserControl
     private void UpdateEnabled()
     {
         IsEnabled = !model.Running && model.ActiveRun is null && !removing;
-        Get<Button>("Export").IsEnabled = model.CanUseWorkspace;
-        Get<Button>("More").IsEnabled = model.CanUseWorkspace;
     }
 
     private async Task RemoveSelectedAsync()

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes a throwaway eforms-form1 copy with made-up records, for UI smoke runs on this Mac.
 #   windows/tools/make-fixture.sh [helper] [dest]     (defaults: ../eforms-form1, $TMPDIR/nfa-fixture)
-# Only the helper's tracked files are copied (git archive), so its real data/, out/ and personal files never are.
+# Archive only the tracked code and fixtures the smoke run needs.
 # Its .venv is linked, not copied. Launch the app with EFORMS_WORKSPACE=<dest>.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -10,9 +10,8 @@ dest="${2:-${TMPDIR:-/tmp}/nfa-fixture}"
 case "$dest" in "$helper"|"$helper"/*) echo "dest must be outside the helper folder" >&2; exit 1;; esac
 rm -rf "$dest"
 mkdir -p "$dest"
-git -C "$helper" archive HEAD | tar -x -C "$dest"
+git -C "$helper" archive HEAD -- src tests presets forms_blank requirements.txt install.sh install.cmd atf.cmd | tar -x -C "$dest"
 ln -s "$helper/.venv" "$dest/.venv"
-rm -rf "$dest/data" "$dest/out"
 mkdir -p "$dest/data" "$dest/out" "$dest/forms" "$dest/files"
 cp "$dest/tests/fixtures/fake_5320.pdf" "$dest/forms/5320.23.pdf"
 cd "$dest"

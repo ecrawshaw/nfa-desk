@@ -16,7 +16,7 @@ public sealed class SelectPrompt : UserControl
     private readonly GuiSession session;
     private readonly Button[] rows;
     private readonly TextBlock[] enterMarkers;
-    private static readonly IBrush HighlightBrush = new SolidColorBrush(Color.Parse("#5C52C9"), 0.20);
+    private static IBrush HighlightBrush => ViewParts.ThemeBrush("SystemFillColorAttentionBackgroundBrush");
     private int highlight;
 
     public SelectPrompt(BridgePrompt prompt, GuiSession session)

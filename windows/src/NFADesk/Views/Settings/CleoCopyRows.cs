@@ -1,5 +1,5 @@
 using Avalonia.Controls;
-using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using static NFADesk.Views.SettingsFields;
@@ -59,7 +59,7 @@ internal sealed class CleoCopyRows(MainViewModel model, SettingsFields fields, F
     {
         var workspace = model.Workspace;
         var state = Note(person.StateText);
-        if (person.Set) state.Foreground = Brushes.SeaGreen;
+        state.Classes.Add(person.Set ? "success-text" : "warning-text");
         var choose = AsyncButton(person.ChooseText, () => whileBusy(async () =>
         {
             const string prompt = "The CLEO copy of the same signed 5320.23 (its footer says \"CLEO Copy\")";
@@ -74,10 +74,10 @@ internal sealed class CleoCopyRows(MainViewModel model, SettingsFields fields, F
 
     public void AddFeedback(StackPanel panel, int? person = null)
     {
-        if (LoadError is not null) panel.Children.Add(Selectable(LoadError, Brushes.IndianRed));
+        if (LoadError is not null) panel.Children.Add(FilingControls.ErrorNotice(LoadError));
         if (feedback is not { } result || person is not null && person != result.Person) return;
-        if (result.Warning is { Length: > 0 }) panel.Children.Add(Selectable(result.Warning, Brushes.DarkOrange));
-        if (result.Error is not null) panel.Children.Add(Selectable(result.Error, Brushes.IndianRed));
+        if (result.Warning is { Length: > 0 }) panel.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, result.Warning));
+        if (result.Error is not null) panel.Children.Add(FilingControls.ErrorNotice(result.Error));
     }
 
     private async Task UpdateAsync(int person, string? path)

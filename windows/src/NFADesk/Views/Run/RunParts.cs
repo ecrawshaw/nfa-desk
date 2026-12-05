@@ -8,26 +8,24 @@ namespace NFADesk.Views;
 
 internal static class RunParts
 {
-    public static readonly IBrush Green = Brushes.SeaGreen;
-    public static readonly IBrush Orange = Brushes.DarkOrange;
-    public static readonly IBrush Red = Brushes.IndianRed;
-    public static readonly IBrush Blue = Brushes.DodgerBlue;
-    public static readonly IBrush Line = Paint(0x33808080);
-    public static readonly IBrush Panel = Paint(0x0C808080);
-    public static readonly IBrush BlueTint = Paint(0x142080E0);
-    public static readonly IBrush GreenTint = Paint(0x142E8B57);
-    public static readonly IBrush OrangeTint = Paint(0x18FF8C00);
-    public static readonly IBrush RedTint = Paint(0x14CD5C5C);
+    public static IBrush Green => ViewParts.SuccessBrush;
+    public static IBrush Orange => ViewParts.WarningBrush;
+    public static IBrush Red => ViewParts.ErrorBrush;
+    public static IBrush Blue => ViewParts.ThemeBrush("AccentTextFillColorPrimaryBrush");
+    public static IBrush Line => ViewParts.ThemeBrush("DividerStrokeColorDefaultBrush");
+    public static IBrush Panel => ViewParts.ThemeBrush("CardBackgroundFillColorDefaultBrush");
+    public static IBrush BlueTint => ViewParts.ThemeBrush("SystemFillColorAttentionBackgroundBrush");
+    public static IBrush GreenTint => ViewParts.ThemeBrush("SystemFillColorSuccessBackgroundBrush");
+    public static IBrush OrangeTint => ViewParts.ThemeBrush("SystemFillColorCautionBackgroundBrush");
+    public static IBrush RedTint => ViewParts.ThemeBrush("SystemFillColorCriticalBackgroundBrush");
     private static readonly FontFamily Monospace = new(OperatingSystem.IsWindows() ? "Consolas" : "Menlo");
-
-    public static IBrush Paint(uint argb) => new SolidColorBrush(Color.FromUInt32(argb));
 
     public static TextBlock Text(string? text, double size = 14, bool strong = false,
         IBrush? color = null, bool quiet = false, bool mono = false)
     {
         var block = ViewParts.Text(text, size, strong);
-        if (color is not null) block.Foreground = color;
-        if (quiet) block.Opacity = .72;
+        if (quiet) block.Classes.Add("secondary");
+        if (color is not null) ViewParts.ApplyTone(block, color);
         if (mono) block.FontFamily = Monospace;
         return block;
     }
@@ -35,15 +33,9 @@ internal static class RunParts
     public static SelectableTextBlock Selectable(string? text, double size = 14, bool strong = false,
         IBrush? color = null, bool quiet = false, bool mono = false)
     {
-        var block = new SelectableTextBlock
-        {
-            Text = text,
-            FontSize = size,
-            FontWeight = strong ? FontWeight.SemiBold : FontWeight.Normal,
-            TextWrapping = TextWrapping.Wrap
-        };
-        if (color is not null) block.Foreground = color;
-        if (quiet) block.Opacity = .72;
+        var block = ViewParts.TextOf(new SelectableTextBlock(), text, ViewParts.TextStyle(size, strong));
+        if (quiet) block.Classes.Add("secondary");
+        if (color is not null) ViewParts.ApplyTone(block, color);
         if (mono) block.FontFamily = Monospace;
         return block;
     }
@@ -55,11 +47,13 @@ internal static class RunParts
         return stack;
     }
 
-    public static Border Card(Control content, double padding = 14, IBrush? background = null, IBrush? border = null) => new()
+    public static Border Card(Control content, double padding = 16, IBrush? background = null, IBrush? border = null)
     {
-        Child = content, Background = background ?? Panel, Padding = new Thickness(padding), CornerRadius = new CornerRadius(8),
-        BorderBrush = border, BorderThickness = border is null ? default : new Thickness(1)
-    };
+        var card = ViewParts.Card(content, padding);
+        if (background is not null) card.Background = background;
+        if (border is not null) card.BorderBrush = border;
+        return card;
+    }
 
     public static DockPanel Right(Control leading, Control trailing, double gap = 10)
     {
@@ -75,7 +69,7 @@ internal static class RunParts
         Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
     };
 
-    public static Border Rule() => new() { Height = 1, Background = Line };
+    public static Border Rule() => new() { Height = 1, Classes = { "rule" } };
 
     public static ProgressBar Spinner() => new()
     {
@@ -84,8 +78,6 @@ internal static class RunParts
 
     public static Button Button(string title, Action action, bool accent = false)
     {
-        var button = ViewParts.Button(title, action, accent);
-        button.Padding = new Thickness(12, 6);
-        return button;
+        return ViewParts.Button(title, action, accent);
     }
 }

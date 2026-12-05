@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using Avalonia.Layout;
 using NFADesk.ViewModels;
 using static NFADesk.Views.FilingControls;
@@ -14,7 +15,7 @@ internal sealed class UpdatePane : UserControl
     private readonly MainViewModel model;
     private readonly TextBlock version = ViewParts.Text("Checking…");
     private readonly StackPanel details = Stack(10);
-    private readonly SelectableTextBlock error = Label(null, ErrorBrush);
+    private readonly InfoBar error = ErrorNotice();
     private readonly Button check;
     private UpdateInfo? info;
     private Updated? done;
@@ -83,7 +84,7 @@ internal sealed class UpdatePane : UserControl
         if (info is { Newer: true } available && done is null)
         {
             details.Children.Add(Card(new ScrollViewer { Content = Label(available.Notes), MaxHeight = 220 }));
-            foreach (var blocker in available.Blockers) details.Children.Add(Label($"Not now: {blocker}", WarningBrush));
+            foreach (var blocker in available.Blockers) details.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, $"Not now: {blocker}"));
             details.Children.Add(Secondary("Your settings, inventory, templates and filing records (data, forms, out) aren't touched."
                 + (available.Kind == "git" ? " This folder was set up with Git: git moves it to the released version."
                     : " Replaced files are kept in .update-backup."), 12));
@@ -92,16 +93,16 @@ internal sealed class UpdatePane : UserControl
             details.Children.Add(update);
         }
         else if (info is { Latest.Length: > 0 } && done is null)
-            details.Children.Add(Label("You have the newest version.", SuccessBrush));
+            details.Children.Add(ViewParts.Notice(InfoBarSeverity.Success, "You have the newest version."));
         else if (info is { Latest.Length: 0 })
-            details.Children.Add(Label("Couldn't ask GitHub for the newest version (offline?). Try again later.", WarningBrush));
+            details.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, "Couldn't ask GitHub for the newest version (offline?). Try again later."));
 
         if (done is { } updated)
         {
             details.Children.Add(Label($"Updated to {updated.Version}."
                 + (updated.Packages ? " Python packages and Chromium were updated too." : ""), SuccessBrush));
             if (updated.ServerApi)
-                details.Children.Add(Label("Your inventory server needs this update too (see server/README.md).", WarningBrush));
+                details.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, "Your inventory server needs this update too (see server/README.md)."));
             details.Children.Add(Secondary("The Windows app itself is separate: rebuild it from windows/ if the release notes mention it.", 12));
         }
         ShowText(error, failure);

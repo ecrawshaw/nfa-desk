@@ -23,7 +23,7 @@ public sealed class BrowserJobSheet : UserControl
     private readonly BrowserJobSelection selection;
     private readonly Action dismiss;
     private readonly Button start;
-    private readonly TextBlock error = RunParts.Text(null, color: RunParts.Red);
+    private readonly FluentAvalonia.UI.Controls.InfoBar error = FilingControls.ErrorNotice();
     private readonly ContentControl intro = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly DispatcherTimer armDelay = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool armed;
@@ -174,8 +174,7 @@ public sealed class BrowserJobSheet : UserControl
     {
         start.Content = selection.StartLabel;
         start.IsEnabled = Prepare() is not null;
-        error.Text = model.Running ? Blocked : startError;
-        error.IsVisible = error.Text is not null;
+        FilingControls.ShowText(error, model.Running ? Blocked : startError);
     }
 
     private void Start()

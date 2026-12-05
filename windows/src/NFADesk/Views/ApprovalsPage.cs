@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Pages;
@@ -14,13 +15,15 @@ namespace NFADesk.Views;
 public sealed class ApprovalsPage : UserControl
 {
     private readonly MainViewModel model;
-    private readonly StackPanel body = new() { Margin = new Thickness(28), Spacing = 12 };
+    private readonly StackPanel body = new() { Classes = { "page" }, Spacing = 16 };
+    private readonly Control? overflow;
     private bool reportExpanded;
 
-    public ApprovalsPage(MainViewModel model)
+    public ApprovalsPage(MainViewModel model, Control? overflow = null)
     {
         this.model = model;
-        Content = new ScrollViewer { Content = body };
+        this.overflow = overflow;
+        Content = new ScrollViewer { Content = body, Padding = new Thickness(0, 0, 16, 0) };
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -46,27 +49,26 @@ public sealed class ApprovalsPage : UserControl
 
     private void Render()
     {
+        // Release the shared overflow before rebuilding the header.
+        if (overflow?.Parent is Panel previousActions) previousActions.Children.Remove(overflow);
         body.Children.Clear();
         var groups = ApprovalGroups.From(model.Snapshot,
             model.LastApprovals is null ? null : model.LastApprovalsBaseline);
         var check = ViewParts.Button("Check approvals", () => model.OpenBrowserJob(BrowserJobMode.Approvals), true);
         check.IsEnabled = model.CanUseWorkspace;
-        body.Children.Add(Header("eForms dashboard", "Approval check",
-            ApprovalGroups.Subtitle(model.LastApprovalsAt, model.Snapshot.Seen, model.TrustName), check));
+        body.Children.Add(Header("Approval check",
+            ApprovalGroups.Subtitle(model.LastApprovalsAt, model.Snapshot.Seen, model.TrustName), check, overflow));
         if (model.LastApprovals is { } report) AddResults(groups, report);
 
         var ready = Heading("Approved · ready to build", groups.ReadyToBuild.Length);
         body.Children.Add(NextUp(groups, ready));
-        body.Children.Add(ready);
-        body.Children.Add(ApprovedTable(groups.ReadyToBuild));
-        body.Children.Add(Heading("Approved and built", groups.Built.Length));
-        body.Children.Add(ApprovedTable(groups.Built));
-        body.Children.Add(Heading("Still at ATF", groups.Waiting.Length));
-        body.Children.Add(groups.Waiting.Length == 0
+        body.Children.Add(SectionCard(ready, ApprovedTable(groups.ReadyToBuild)));
+        body.Children.Add(SectionCard(Heading("Approved and built", groups.Built.Length), ApprovedTable(groups.Built)));
+        body.Children.Add(SectionCard(Heading("Still at ATF", groups.Waiting.Length), groups.Waiting.Length == 0
             ? Empty("No applications are waiting on ATF.")
             : Table(groups.Waiting, ItemColumn(), ItemText("Application", item => item.Application),
                 ItemText("Filed", item => DateText(item.Filed), 115),
-                ItemText("Pending", item => ApprovalGroups.DaysWaiting(item.Filed, DateOnly.FromDateTime(DateTime.Today)), 132)));
+                ItemText("Pending", item => ApprovalGroups.DaysWaiting(item.Filed, DateOnly.FromDateTime(DateTime.Today)), 132))));
         if (model.LastApprovalsAt is not null)
         {
             var note = Secondary("Browser session ended securely. No credentials were stored.", 12);
@@ -81,19 +83,14 @@ public sealed class ApprovalsPage : UserControl
         var count = items.Length;
         var summary = count == 0 ? "No additional items in your inventory are approved."
             : $"{count} newly approved {(count == 1 ? "item is" : "items are")} recorded in your inventory.";
-        var banner = Card(Across(new StackPanel
-        {
-            Spacing = 6,
-            Children = { ViewParts.Text(groups.ResultTitle, 19, true), Secondary(summary) }
-        }, ViewParts.Button("View inventory", () => model.Section = Section.Inventory)));
-        banner.Background = new SolidColorBrush(Colors.Green, 0.07);
-        body.Children.Add(banner);
-        body.Children.Add(Heading("Newly approved", count));
-        body.Children.Add(count == 0 ? Empty("No new approvals found in this check.")
+        body.Children.Add(ViewParts.Notice(InfoBarSeverity.Success, summary, groups.ResultTitle,
+            ViewParts.Button("View inventory", () => model.Section = Section.Inventory)));
+        body.Children.Add(SectionCard(Heading("Newly approved", count),
+            count == 0 ? Empty("No new approvals found in this check.")
             : Table(items, ItemColumn(), ItemText("Application number", item => DateText(item.Application)),
                 ItemText("Filed", item => DateText(item.Filed), 100), ItemText("Approved", item => DateText(item.Approved), 100),
                 Column<InventoryItem>("Approval PDF", item => item.Pdf.Length == 0 ? Secondary("—") :
-                    ViewParts.Button("Open PDF", () => OpenDocument(model, item.Pdf)), 115)));
+                    ViewParts.Button("Open PDF", () => OpenDocument(model, item.Pdf)), 115))));
         var disclosure = new Expander
         {
             Header = "All approvals on eForms", IsExpanded = reportExpanded,
@@ -142,7 +139,7 @@ public sealed class ApprovalsPage : UserControl
                     actions.Children.Add(record);
                 }
                 return actions;
-            }, 294));
+            }, 314));
 
     private void RecordBuild(InventoryItem item)
     {

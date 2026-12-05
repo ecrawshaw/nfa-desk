@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using NFADesk.Core;
@@ -16,8 +17,8 @@ public sealed class FilingWizard : FilingSheet
     private readonly string? workspace;
     private readonly TextBlock title = ViewParts.Text(null, 22, true);
     private readonly ContentControl body = new();
-    private readonly SelectableTextBlock runningMessage = Label(FinishClassic, ErrorBrush);
-    private readonly SelectableTextBlock error = Label(null, ErrorBrush);
+    private readonly InfoBar runningMessage = ViewParts.Notice(InfoBarSeverity.Warning, FinishClassic);
+    private readonly InfoBar error = ErrorNotice();
     private readonly Button cancel;
     private readonly Button confirm;
     private FilePlan? displayedPlan;
@@ -80,7 +81,7 @@ public sealed class FilingWizard : FilingSheet
             displayedPlan = review.Plan;
             body.Content = review.Loading ? Loading("Loading filing plan…") : review.Plan is { } plan ? BuildReview(plan) : null;
         }
-        runningMessage.IsVisible = Model.Running;
+        runningMessage.IsOpen = Model.Running;
         ShowText(error, review.Error ?? startError);
         cancel.IsEnabled = !review.Loading;
         confirm.IsEnabled = CanConfirm;
@@ -102,8 +103,8 @@ public sealed class FilingWizard : FilingSheet
     {
         var panel = Stack(16);
         if (plan.Items.Length == 0) panel.Children.Add(Secondary("Nothing to file"));
-        foreach (var problem in plan.Problems) panel.Children.Add(Label(problem, ErrorBrush));
-        panel.Children.Add(Card(Label("Enter your login, emailed code, SSN (if selected below) and signing PIN directly in eForms."), "#144488FF"));
+        foreach (var problem in plan.Problems) panel.Children.Add(ErrorNotice(problem));
+        panel.Children.Add(ViewParts.Notice(InfoBarSeverity.Informational, "Enter your login, emailed code, SSN (if selected below) and signing PIN directly in eForms."));
         panel.Children.Add(Secondary(plan.Items.Length == 1 ? "1 ITEM IN THIS RUN" : $"{plan.Items.Length} ITEMS IN THIS RUN", 12, true));
         panel.Children.Add(ItemsTable(plan));
         panel.Children.Add(Secondary("FILING DETAILS", 12, true));
@@ -111,7 +112,7 @@ public sealed class FilingWizard : FilingSheet
         var filer = Stack(8, Label($"Filing as: {(plan.Individual ? "Individual" : "Trust")}", strong: true));
         if (plan.Others.Length > 0) filer.Children.Add(Label($"Other responsible persons: {string.Join(", ", plan.Others)}"));
         if (plan.AnswersLine.Length > 0) filer.Children.Add(Label(plan.AnswersLine));
-        var details = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 14 };
+        var details = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 16 };
         AddRow(details, Card(filer), Card(Stack(8, Label("CLEO notification", strong: true), Label(plan.CleoLine))));
         panel.Children.Add(details);
         if (review.Force)
@@ -122,9 +123,10 @@ public sealed class FilingWizard : FilingSheet
                 acknowledged = ack.IsChecked == true;
                 confirm.IsEnabled = CanConfirm;
             };
-            panel.Children.Add(Card(Stack(8, Label("Filing again makes a NEW application for the same serial.", strong: true),
-                Label("For a disapproved one, fix what it was disapproved for first (eForms has ATF's letter), e.g. a new 5320.23 template if an address was wrong. For one that is already filed, this creates a SECOND application. The form uses your settings as they are now."),
-                ack), "#16DD5544"));
+            panel.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning,
+                "For a disapproved one, fix what it was disapproved for first (eForms has ATF's letter), e.g. a new 5320.23 template if an address was wrong. For one that is already filed, this creates a SECOND application. The form uses your settings as they are now.",
+                "Filing again makes a NEW application for the same serial."));
+            panel.Children.Add(ack);
         }
 
         var includeSsn = new CheckBox
@@ -134,7 +136,7 @@ public sealed class FilingWizard : FilingSheet
         };
         includeSsn.IsCheckedChanged += (_, _) => ssn = includeSsn.IsChecked == true;
         panel.Children.Add(includeSsn);
-        panel.Children.Add(Card(Label("By confirming, you affirm that each is a legitimate Form 1 application (the portal's \"I affirm\"), and you authorize the app to tick the certification and click Sign & Submit for each one, only after every read-back check and the portal's validation pass. You still enter the code and PIN."), "#1CD88720"));
+        panel.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, "By confirming, you affirm that each is a legitimate Form 1 application (the portal's \"I affirm\"), and you authorize the app to tick the certification and click Sign & Submit for each one, only after every read-back check and the portal's validation pass. You still enter the code and PIN."));
         return Scroll(panel);
     }
 

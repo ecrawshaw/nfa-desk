@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Settings;
@@ -24,6 +25,9 @@ public sealed class SettingsView : UserControl
     private readonly ScrollViewer scroll = new();
     private readonly Button save;
     private readonly ProgressBar progress = new() { Width = 36, IsIndeterminate = true };
+    private readonly HashSet<string> expandedSections = [];
+    private bool disclaimerShown;
+    private bool bringAdvancedIntoView;
     private bool busy;
     private bool discardOpen;
     private bool allowClose;
@@ -32,9 +36,11 @@ public sealed class SettingsView : UserControl
     private StackPanel? cleoRows;
     private Section currentSection;
 
-    public SettingsView(MainViewModel model)
+    public SettingsView(MainViewModel model, bool startAdvanced = false)
     {
         this.model = model;
+        bringAdvancedIntoView = startAdvanced;
+        if (startAdvanced) expandedSections.Add("Advanced");
         currentSection = model.Section;
         fields = new(this, model, message => { form.Error = message; UpdateStatus(); });
         cleoCopies = new(model, fields, WhileBusyAsync, UpdateCleoRows);
@@ -42,13 +48,14 @@ public sealed class SettingsView : UserControl
         save = AsyncButton("Save", SaveAsync, accent: true);
         var close = AsyncButton("Close", CloseAsync);
         close.IsCancel = true;
-        var header = Trailing(ViewParts.Row(ViewParts.Text("Settings", 30, true), edited),
-            ViewParts.Button("Open data folder", model.OpenDataFolder), close, progress, AsyncButton("Revert", RevertAsync), save);
+        var header = Trailing(ViewParts.Row(ViewParts.Title("Settings"), edited), progress,
+            ViewParts.Overflow("More settings actions", ViewParts.MenuItem("Open data folder", model.OpenDataFolder)),
+            close, AsyncButton("Revert", RevertAsync), save);
         edited.VerticalAlignment = VerticalAlignment.Center;
         var top = Stack(header, new ScrollViewer { Content = status, MaxHeight = 160 });
-        top.Margin = new Thickness(0, 0, 0, 12);
+        top.Margin = new Thickness(0, 0, 0, 16);
         DockPanel.SetDock(top, Dock.Top);
-        Content = new DockPanel { Margin = new Thickness(24), Children = { top, scroll } };
+        Content = new DockPanel { Classes = { "page" }, Children = { top, scroll } };
         UpdateStatus();
     }
 
@@ -56,7 +63,7 @@ public sealed class SettingsView : UserControl
     {
         window.MinWidth = 620;
         window.MinHeight = 500;
-        window.Height = 700;
+        window.Height = 712;
         window.Opened += async (_, _) => await LoadAsync();
         window.Closing += (_, args) =>
         {
@@ -104,13 +111,16 @@ public sealed class SettingsView : UserControl
             });
     }
 
-    private async Task CloseAsync()
+    private async Task CloseAsync() => await CloseSettingsAsync();
+
+    private async Task<bool> CloseSettingsAsync()
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner || busy || discardOpen) return;
-        if (form.Dirty && !await ConfirmDiscardAsync(owner)) return;
+        if (TopLevel.GetTopLevel(this) is not Window owner || busy || discardOpen) return false;
+        if (form.Dirty && !await ConfirmDiscardAsync(owner)) return false;
         allowClose = true;
         owner.Close();
         allowClose = false;
+        return true;
     }
 
     private async Task<bool> ConfirmDiscardAsync(Window window, string title = "Discard unsaved changes?")
@@ -168,78 +178,146 @@ public sealed class SettingsView : UserControl
         save.IsEnabled = !busy && form.Loaded && (form.Exists || form.Accepted);
         edited.IsVisible = form.Dirty;
         status.Children.Clear();
-        if (form.Error is { Length: > 0 } error) status.Children.Add(Selectable(error, Brushes.IndianRed));
+        if (form.Error is { Length: > 0 } error) status.Children.Add(ViewParts.Notice(InfoBarSeverity.Error, error));
         if (!form.Saved) return;
-        if (form.Problems.Length == 0)
-            status.Children.Add(Selectable("Settings saved", Brushes.SeaGreen));
-        else
-        {
-            status.Children.Add(Selectable("Settings saved. These items still block filing:", Brushes.DarkOrange));
-            foreach (var problem in form.Problems) status.Children.Add(Selectable(problem, Brushes.DarkOrange));
-        }
+        status.Children.Add(form.Problems.Length == 0
+            ? ViewParts.Notice(InfoBarSeverity.Success, "Settings saved")
+            : ViewParts.Notice(InfoBarSeverity.Warning, string.Join("\n", form.Problems),
+                "Settings saved. These items still block filing:"));
     }
 
     private void Rebuild()
     {
         var offset = scroll.Offset;
         cleoRows = null;
+        var body = Stack();
         if (!form.Loaded)
         {
-            scroll.Content = Stack(ViewParts.Text("Settings unavailable", 20, true),
-                Note("Check setup, then choose Revert to try again."));
+            body.Children.Add(ViewParts.Notice(InfoBarSeverity.Error, "Check setup, then choose Revert to try again.",
+                "Settings unavailable"));
+            var advancedOnly = AdvancedSection();
+            body.Children.Add(advancedOnly);
+            ShowSections(body, advancedOnly, offset);
             return;
         }
-        var body = Stack();
-        if (!form.Exists)
-            body.Children.Add(Group("Before you begin", Selectable(form.Options.Disclaimer),
-                Toggle("I understand and accept", form.Accepted, form.Accept)));
-        body.Children.Add(Group("Who files", Applicant(form, "Applicant", () =>
+        if (!form.Exists && !disclaimerShown)
         {
-            Rebuild();
-            if (form.IsTrust && form.Exists) _ = WhileBusyAsync(ReloadCleoAsync);
-        })));
-        if (form.IsTrust)
-        {
-            body.Children.Add(TemplateSection());
-            body.Children.Add(Group("Trust", Field(form, "Trust name", "trust.name"),
-                Note("Exactly as on the trust document"), Field(form, "Your title", "responsible_persons.0.title")));
+            expandedSections.Add("Before you begin");
+            disclaimerShown = true;
         }
-        var you = Group("You");
+        if (!form.Exists)
+            body.Children.Add(SectionCard("Before you begin", "Read and accept the disclaimer.",
+                Symbol.Important, Stack(Selectable(form.Options.Disclaimer),
+                    Toggle("I understand and accept", form.Accepted, form.Accept))));
+        body.Children.Add(SectionCard("Who files", form.IsTrust ? "Trust" : "Individual", Symbol.Contact,
+            Applicant(form, "Applicant", () =>
+            {
+                Rebuild();
+                if (form.IsTrust && form.Exists) _ = WhileBusyAsync(ReloadCleoAsync);
+            })));
+        var you = Stack();
         if (!form.IsTrust) you.Children.Add(Field(form, "Your title", "responsible_persons.0.title"));
         you.Children.Add(fields.Person(() => form.Person(0), person => form.Set("responsible_persons.0", person), form.Options, full: false));
-        body.Children.Add(you);
-        if (!form.IsTrust) body.Children.Add(IndividualSection());
-        body.Children.Add(Group("CLEO", Cleo(form)));
-        body.Children.Add(FirearmSection());
-        var files = Group("Files", fields.File(form, "Fingerprint .eft", "files.eft", "eft"),
+        if (!form.IsTrust) you.Children.Add(IndividualSection());
+        body.Children.Add(SectionCard("You", "Personal details, birthplace and residence", Symbol.Contact, you));
+        if (form.IsTrust)
+        {
+            var trust = Stack(Field(form, "Trust name", "trust.name"),
+                Note("Exactly as on the trust document"), Field(form, "Your title", "responsible_persons.0.title"), TemplateSection());
+            body.Children.Add(SectionCard("Trust", "Trust name, title and signed template", Symbol.ProtectedDocument, trust));
+            body.Children.Add(SectionCard("Other responsible persons",
+                ViewParts.Count(Math.Max(0, form.People.Count - 1), "other responsible person"), Symbol.Contact, PeopleSection()));
+        }
+        var cleo = Stack(Cleo(form));
+        if (form.IsTrust && form.Exists)
+        {
+            cleoRows = Stack();
+            cleo.Children.Add(Group("CLEO copies of the 5320.23 (optional)",
+                Note("The generator makes a CLEO copy along with the ATF copy. With it, each batch ends with one PDF to mail to your CLEO (no serials on it). Saved right away."),
+                cleoRows));
+            UpdateCleoRows();
+        }
+        body.Children.Add(SectionCard("CLEO", "Notification recipient and 5320.23 copies", Symbol.Mail, cleo));
+        var files = Stack(fields.File(form, "Fingerprint .eft", "files.eft", "eft"),
             fields.File(form, "Photo", "files.photo", "jpg", "jpeg", "png"));
         if (form.IsTrust)
             files.Children.AddRange([fields.File(form, "Trust document PDF", "files.trust_document", "pdf"),
                 Field(form, "Trust document description", "files.trust_document_desc")]);
         files.Children.Add(fields.SupportingDocuments(form));
-        body.Children.Add(files);
-        if (form.IsTrust)
-        {
-            body.Children.Add(PeopleSection());
-            if (form.Exists)
-            {
-                cleoRows = Stack();
-                body.Children.Add(Group("CLEO copies of the 5320.23 (optional)",
-                    Note("The generator makes a CLEO copy along with the ATF copy. With it, each batch ends with one PDF to mail to your CLEO (no serials on it). Saved right away."),
-                    cleoRows));
-                UpdateCleoRows();
-            }
-        }
-        body.Children.Add(Group("Options", fields.Options(form)));
+        body.Children.Add(SectionCard("Documents", "Fingerprints, photo and supporting documents", Symbol.Document, files));
+        body.Children.Add(SectionCard("Filing options", "Firearm defaults, control numbers, packets and updates",
+            Symbol.List, Stack(FirearmSection(), FilingOptions(form))));
+        body.Children.Add(SectionCard("Backups", "Optional backup folder on a USB drive or in the cloud",
+            Symbol.Folder, fields.BackupFolder(form)));
+        var advanced = AdvancedSection();
+        body.Children.Add(advanced);
+        ShowSections(body, advanced, offset);
+    }
+
+    private void ShowSections(Control body, Control advanced, Vector offset)
+    {
         scroll.Content = body;
-        Dispatcher.UIThread.Post(() => scroll.Offset = offset, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (bringAdvancedIntoView)
+            {
+                bringAdvancedIntoView = false;
+                advanced.BringIntoView();
+            }
+            else scroll.Offset = offset;
+        }, DispatcherPriority.Loaded);
+    }
+
+    private SettingsExpander SectionCard(string title, string summary, Symbol symbol, Control content)
+    {
+        var card = new SettingsExpander
+        {
+            Header = ViewParts.BodyStrong(title), Description = summary,
+            IconSource = new SymbolIconSource { Symbol = symbol },
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = expandedSections.Contains(title)
+        };
+        card.Items.Add(new SettingsExpanderItem
+        {
+            Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(16)
+        });
+        card.PropertyChanged += (_, args) =>
+        {
+            if (args.Property != SettingsExpander.IsExpandedProperty) return;
+            if (card.IsExpanded) expandedSections.Add(title);
+            else expandedSections.Remove(title);
+        };
+        return card;
+    }
+
+    private Control AdvancedSection()
+    {
+        var commands = Stack(AsyncButton("Advanced…", async () =>
+        {
+            if (await CloseSettingsAsync()) model.ShowAdvanced = true;
+        }));
+        foreach (var (name, title, action) in MainWindow.DebugActions(model))
+        {
+            var button = AsyncButton(title, async () =>
+            {
+                if (name is "UseAnotherHelper" or "PreviewRun" or "Classic" && !await CloseSettingsAsync()) return;
+                action();
+            });
+            button.Name = name;
+            commands.Children.Add(button);
+        }
+        return SectionCard("Advanced", "Helper folder, logs and diagnostics", Symbol.Settings, commands);
     }
 
     private Control TemplateSection()
     {
-        var selected = form.NewTemplate.Length > 0 ? $"New template selected: {form.NewTemplate}" :
-            form.TemplateExists ? "Template exists" : "No template selected";
-        var section = Group("Your 5320.23 template", ViewParts.Text(selected), AsyncButton("Choose PDF…", async () =>
+        var selected = form.NewTemplate.Length > 0 ? $"✓  New template selected: {Path.GetFileName(form.NewTemplate)}" :
+            form.TemplateExists ? "✓  Template exists" : "⚠  No template selected";
+        var file = ViewParts.Text(selected);
+        var path = form.NewTemplate.Length > 0 ? form.NewTemplate
+            : form.TemplateExists && model.Workspace is { } workspace ? Path.Combine(workspace, "forms", "5320.23.pdf") : null;
+        ToolTip.SetTip(file, path);
+        var section = Group("Your 5320.23 template", path is null ? file : Trailing(file, ViewParts.Button("Show", () => fields.Reveal(path))), AsyncButton("Choose PDF…", async () =>
         {
             if (await fields.PickFileAsync(["pdf"]) is not { } path) return;
             await WhileBusyAsync(async () =>
@@ -290,9 +368,8 @@ public sealed class SettingsView : UserControl
     {
         const string path = "individual.answers";
         var section = Group("Questions 11.A–11.M.1");
-        var warning = ViewParts.Text("This helper only files when every answer is No");
-        warning.Foreground = Brushes.IndianRed;
-        void Update() => warning.IsVisible = form.EligibilityYes;
+        var warning = ViewParts.Notice(InfoBarSeverity.Warning, "This helper only files when every answer is No");
+        void Update() => warning.IsOpen = form.EligibilityYes;
         foreach (var question in form.Options.Questions) section.Children.Add(Question(form, path, question, Update));
         Update();
         section.Children.Add(warning);
@@ -307,7 +384,7 @@ public sealed class SettingsView : UserControl
         {
             var length = new StringInfo(form.Text("firearm.description")).LengthInTextElements;
             count.Text = $"{length} / {form.Options.DescriptionMax} characters";
-            count.Foreground = length > form.Options.DescriptionMax ? Brushes.IndianRed : null;
+            count.Classes.Set("error-text", length > form.Options.DescriptionMax);
         }
         var description = Input(form.Text("firearm.description"), value =>
         {
@@ -322,7 +399,7 @@ public sealed class SettingsView : UserControl
 
     private Control PeopleSection()
     {
-        var section = Group("Other responsible persons");
+        var section = Stack();
         for (var i = 1; i < form.People.Count; i++)
         {
             var index = i;

@@ -34,7 +34,7 @@ public sealed class AddItemSheet : FilingSheet
     private bool closed;
     private string? error;
 
-    public AddItemSheet(MainViewModel model) : base(model, 520, 430)
+    public AddItemSheet(MainViewModel model) : base(model, 520, 472)
     {
         add = ViewParts.Button("Add", () => _ = SaveAsync(), accent: true);
         cancel = CloseButton();
@@ -43,18 +43,18 @@ public sealed class AddItemSheet : FilingSheet
         nfaButtons = Footer(null, nfaCancel,
             ViewParts.Button("Add an SBR, SBS or AOW…", () => _ = CloseThenAsync(() => Model.ShowNfaAdd = true), accent: true));
 
-        var form = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 14, RowSpacing = 12 };
+        var form = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 16, RowSpacing = 12 };
         AddRow(form, Secondary("How many"), count);
         AddRow(form, serialLabel, serial);
         AddRow(form, Secondary("Caliber"), caliber);
         AddRow(form, Secondary("Overall length"), ViewParts.Row(length, FieldLabel("in")));
-        fields = Scroll(Stack(14, form, report));
-        nfa = Stack(10,
+        fields = Scroll(Stack(16, ViewParts.Card(form), report));
+        nfa = ViewParts.Card(Stack(8,
             ViewParts.Text("An SBR, SBS or AOW made from an existing receiver needs its markings: maker, city and state, model, barrel length and an optional photo."),
-            Secondary("Have the receiver (or a clear photo of its markings) in front of you."));
+            Secondary("Have the receiver (or a clear photo of its markings) in front of you.")));
         kinds = new TabControl { ItemsSource = new[] { new TabItem { Header = "Suppressors" }, new TabItem { Header = "SBR, SBS or AOW" } }, SelectedIndex = 0 };
         kinds.SelectionChanged += (_, _) => SelectKind();
-        Content = Layout(Stack(6, ViewParts.Text("Add to the queue", 22, true), kinds), body, footer, 12);
+        Content = Layout(Stack(8, ViewParts.Title("Add to the queue"), kinds), body, footer, 12);
 
         foreach (var field in new[] { serial, caliber, length }) field.TextChanging += (_, _) => RefreshPreview();
         count.ValueChanged += (_, _) => RefreshPreview();
@@ -63,6 +63,13 @@ public sealed class AddItemSheet : FilingSheet
         preview.Changed += Render;
         SelectKind();
         Render();
+    }
+
+    private static Border SerialChip(string serial)
+    {
+        var chip = ViewParts.Chip(serial, "queued");
+        ((TextBlock)chip.Child!).FontFamily = Monospace;
+        return chip;
     }
 
     protected override bool PreventClose => saving;
@@ -115,7 +122,7 @@ public sealed class AddItemSheet : FilingSheet
             {
                 report.Children.Add(Secondary(result.Serials.Length == 1 ? "Will add" : $"Will add {result.Serials.Length}", 12, true));
                 var chips = ViewParts.Row(result.Serials.Take(30).Select(value =>
-                    (Control)Card(new TextBlock { Text = value, FontFamily = Monospace, FontSize = 12 }, "#144488FF")).ToArray());
+                    (Control)SerialChip(value)).ToArray());
                 if (result.Serials.Length > 30) chips.Children.Add(Secondary("…"));
                 report.Children.Add(new ScrollViewer
                 {
@@ -123,9 +130,9 @@ public sealed class AddItemSheet : FilingSheet
                     HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
                 });
             }
-            foreach (var problem in result.Problems) report.Children.Add(Label(problem, ErrorBrush));
+            foreach (var problem in result.Problems) report.Children.Add(ErrorNotice(problem));
         }
-        if ((error ?? preview.Error) is { } issue) report.Children.Add(Label(issue, ErrorBrush));
+        if ((error ?? preview.Error) is { } issue) report.Children.Add(ErrorNotice(issue));
     }
 
     private async Task SaveAsync()

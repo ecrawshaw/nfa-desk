@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Styling;
+using FluentAvalonia.UI.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NFADesk;
@@ -12,8 +14,8 @@ using NFADesk.Views;
 var (workspace, output, scratch) = (args[0], args[1], args[2]);
 Directory.CreateDirectory(output);
 using var session = HeadlessUnitTestSession.StartNew(typeof(Shots));
-await session.Dispatch(() => Shots.RunAsync(workspace, output, scratch), CancellationToken.None);
-return 0;
+var succeeded = await session.Dispatch(() => Shots.RunAsync(workspace, output, scratch), CancellationToken.None);
+return succeeded ? 0 : 1;
 
 internal static class Shots
 {
@@ -27,6 +29,9 @@ internal static class Shots
     public static async Task<bool> RunAsync(string workspace, string outDir, string scratch)
     {
         output = outDir;
+        Application.Current!.RequestedThemeVariant = Environment.GetEnvironmentVariable("NFADESK_SHOTS_THEME")
+            is "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+        File.WriteAllText(Path.Combine(workspace, "out", "Inventory sample.csv"), "Serial,Status\nDEMO-001,Queued\n");
         var platform = new Platform(false, scratch, scratch, scratch);
         var model = new MainViewModel(platform, workspace, scratch);
         await model.RefreshInventoryAsync();
@@ -48,26 +53,54 @@ internal static class Shots
         model.Section = Section.Inventory;
 
         var settings = new SettingsView(model);
-        var settingsWindow = new Window { Content = settings, Width = 900, Title = "Settings" };
+        var settingsWindow = new Window { Content = settings, Width = 700, Title = "Settings" };
         settings.ConfigureHost(settingsWindow);
-        await Sheet(settingsWindow, "10-settings", settle: 5000);
+        settingsWindow.Show();
+        await Shot(settingsWindow, "10-settings", settle: 5000);
+        foreach (var section in new[] { "Documents", "Advanced" })
+        {
+            var card = settingsWindow.GetVisualDescendants().OfType<SettingsExpander>()
+                .Single(expander => (expander.Header as TextBlock)?.Text == section);
+            card.IsExpanded = true;
+            await Shot(settingsWindow, "_settle", 200, save: false);
+            card.BringIntoView();
+            await Shot(settingsWindow, $"10-settings-{section.ToLowerInvariant()}");
+            card.IsExpanded = false;
+        }
+        settingsWindow.Close();
         await Sheet(new AddItemSheet(model).CreateWindow("Add items"), "11-add-items");
         await Sheet(new PresetSheet(model).CreateWindow("Add from a preset"), "12-add-from-preset");
         await Sheet(new FilingWizard(model).CreateWindow("File queued items"), "13-file");
         await Sheet(new TemplateBuilderSheet(model, 0).CreateWindow("Make a 5320.23 template"), "14-template-builder", settle: 4000);
 
+        await Sheet(new RunPreview(), "15-run-preview", 1280, 820);
+
         model.ShowSetupWizard = true;
         foreach (var step in new[] { SetupStep.Disclaimer, SetupStep.WhoFiles, SetupStep.You, SetupStep.Documents, SetupStep.Cleo, SetupStep.Check })
         {
-            await Shot(main, "_settle", 300, save: false);
-            if (main.GetVisualDescendants().OfType<SetupWizardView>().FirstOrDefault() is { } wizard)
-                typeof(SetupWizardView).GetMethod("Navigate", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                    .Invoke(wizard, [step]);
+            var button = await WaitForButton(main, candidate => candidate.Content is string text &&
+                (text.StartsWith($"{(int)step}    ") || text == $"✓    {step.Title()}"));
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            if (step == SetupStep.Check)
+                await WaitForButton(main, candidate => Equals(candidate.Content, "Check again"));
             await Shot(main, $"20-setup-{(int)step:00}-{step.ToString().ToLowerInvariant()}");
         }
         main.Close();
         foreach (var failure in Failures) Console.Error.WriteLine(failure);
-        return true;
+        return Failures.Count == 0;
+    }
+
+    private static async Task<Button> WaitForButton(Window window, Func<Button, bool> matches)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            if (window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
+                button.IsEffectivelyEnabled && button.IsEffectivelyVisible && matches(button)) is { } button)
+                return button;
+            await Task.Delay(100);
+            Dispatcher.UIThread.RunJobs();
+        }
+        throw new InvalidOperationException("Timed out waiting for the setup screen to be ready.");
     }
 
     private static async Task Sheet(Control content, string name, double width, double height, int settle = 1500)

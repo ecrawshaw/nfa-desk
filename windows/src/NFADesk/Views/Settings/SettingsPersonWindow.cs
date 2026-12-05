@@ -27,7 +27,7 @@ internal sealed class SettingsPersonWindow : Window
     private bool allowClose;
     private Dictionary<string, JSONValue> answers = [];
     private string? error;
-    private readonly SelectableTextBlock errorLabel = Selectable(null, Brushes.IndianRed);
+    private readonly FluentAvalonia.UI.Controls.InfoBar errorLabel = FilingControls.ErrorNotice();
 
     public SettingsPersonWindow(MainViewModel model, SettingsOptions options, JSONValue person, string copy)
     {
@@ -56,7 +56,7 @@ internal sealed class SettingsPersonWindow : Window
         footer.HorizontalAlignment = HorizontalAlignment.Right;
         DockPanel.SetDock(footer, Dock.Bottom);
         DockPanel.SetDock(errorLabel, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(24), Children = { heading, footer, errorLabel, scroll } };
+        Content = new DockPanel { Margin = new Thickness(24), Children = { heading, footer, errorLabel, ViewParts.Card(scroll) } };
         Closing += (_, args) =>
         {
             if (allowClose || !busy && !confirming && this.person == original && this.copy == originalCopy) return;
@@ -83,8 +83,7 @@ internal sealed class SettingsPersonWindow : Window
     private void SetError(string? message)
     {
         error = message;
-        errorLabel.Text = error;
-        errorLabel.IsVisible = error is not null;
+        FilingControls.ShowText(errorLabel, error);
     }
 
     private void Rebuild()
@@ -94,7 +93,7 @@ internal sealed class SettingsPersonWindow : Window
             PersonFile("Fingerprint .eft", "eft", ["eft"]), PersonFile("Photo", "photo", ["jpg", "jpeg", "png"]),
             fields.File("Their signed 5320.23 PDF", () => copy, value => copy = value, ["pdf"], ReadCopyAsync));
         if (copy.Length == 0 && person.At("template")?.Text is { Length: > 0 } name)
-            content.Children.Add(Note($"Saved template: {name}"));
+            content.Children.Add(Note($"Saved template: {Path.GetFileName(name)}"));
         if (answers.Count > 0)
             content.Children.Add(ViewParts.Button($"Fill in {ViewParts.Count(answers.Count, "answer")} read from it", () =>
             {

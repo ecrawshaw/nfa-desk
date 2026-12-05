@@ -22,7 +22,7 @@ public sealed class CleoPacketsPage : UserControl
     private bool updatingSelection;
     private event Action? SelectionChanged;
 
-    public CleoPacketsPage(MainViewModel model)
+    public CleoPacketsPage(MainViewModel model, Control? overflow = null)
     {
         this.model = model;
         make = ViewParts.Button("Make packets", () =>
@@ -38,13 +38,14 @@ public sealed class CleoPacketsPage : UserControl
         };
         Content = new ScrollViewer
         {
+            Padding = new Thickness(0, 0, 16, 0),
             Content = new StackPanel
             {
-                Margin = new Thickness(28), Spacing = 16,
+                Classes = { "page" }, Spacing = 16,
                 Children =
                 {
-                    Header("After filing", "CLEO packets", "Prepare the copies. Generating a packet does not send it.", make),
-                    applications,
+                    Header("CLEO packets", "Prepare the copies. Generating a packet does not send it.", make, overflow),
+                    Card(applications),
                     DocumentLibrary.Create(model, "CLEO packets")
                 }
             }
@@ -78,7 +79,7 @@ public sealed class CleoPacketsPage : UserControl
         applications.Children.Add(Heading("Filed applications", filed.Length));
         if (filed.Length == 0) applications.Children.Add(Empty("No filed applications are ready for packets."));
         else applications.Children.AddRange([selectAll,
-            Table(filed, Column<InventoryItem>("Select", SelectItem, 63), ItemColumn(),
+            Table(filed, Column<InventoryItem>("Select", SelectItem, 84), ItemColumn(),
                 ItemText("Filed", item => DateText(item.Filed), 130), ItemText("Application", item => item.Application)), count]);
         UpdateSelection();
     }

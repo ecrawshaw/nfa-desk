@@ -12,7 +12,7 @@ public sealed class JobRunView : UserControl
     private readonly FilingPanel filing;
     private readonly TextBlock phase = RunParts.Text(null, 16, true);
     private readonly ProgressBar spinner = RunParts.Spinner();
-    private readonly SelectableTextBlock error = RunParts.Selectable(null, color: RunParts.Red);
+    private readonly FluentAvalonia.UI.Controls.InfoBar error = FilingControls.ErrorNotice();
     private readonly SelectableTextBlock details = RunParts.Selectable(null, 12, mono: true);
     private readonly Button stop;
     private readonly Button force;
@@ -69,8 +69,7 @@ public sealed class JobRunView : UserControl
         stop.IsEnabled = !job.StopRequested;
         stop.Content = job.CanForceQuit ? "Still stopping…" : job.StopRequested ? "Stopping…" : "Stop…";
         force.IsVisible = job.CanForceQuit;
-        error.Text = job.Error ?? job.ProcessError;
-        error.IsVisible = error.Text is not null;
+        FilingControls.ShowText(error, job.Error ?? job.ProcessError);
         details.Text = string.Join("\n", job.Details);
     }
 }

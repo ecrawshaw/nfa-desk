@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Layout;
 using Avalonia.Media;
 using NFADesk.Core;
 using NFADesk.ViewModels;
@@ -9,21 +10,20 @@ namespace NFADesk.Views;
 
 internal static class LibraryParts
 {
-    public static Control Header(string eyebrow, string title, string subtitle, Control action)
+    public static Control Header(string title, string subtitle, Control action, Control? overflow = null)
     {
         var text = new StackPanel
         {
-            Spacing = 5,
-            Children = { Heading(eyebrow), ViewParts.Text(title, 30, true), Secondary(subtitle) }
+            Spacing = 4,
+            Children = { ViewParts.Title(title), Secondary(subtitle) }
         };
-        var header = Across(text, action);
-        header.Margin = new Thickness(0, 0, 0, 12);
-        return header;
+        var actions = overflow is null ? action : ViewParts.Row(action, overflow);
+        return Across(text, actions);
     }
 
     public static Grid Across(Control left, Control right)
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16 };
         right.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         Grid.SetColumn(right, 1);
         grid.Children.AddRange([left, right]);
@@ -33,31 +33,23 @@ internal static class LibraryParts
     public static TextBlock Secondary(string message, double size = 14)
     {
         var text = ViewParts.Text(message, size);
-        text.Opacity = 0.72;
+        text.Classes.Add("secondary");
         return text;
     }
 
-    public static TextBlock Heading(string title, int? count = null)
+    public static Control Heading(string title, int? count = null)
     {
-        var text = ViewParts.Text(title.ToUpperInvariant() + (count is { } n ? $"   {n}" : ""), 12, true);
-        text.Opacity = 0.72;
-        if (count is not null) text.Margin = new Thickness(0, 12, 0, 0);
-        return text;
+        if (count is null) return ViewParts.BodyStrong(title);
+        var row = ViewParts.Row(ViewParts.BodyStrong(title), new FluentAvalonia.UI.Controls.InfoBadge { Value = count.Value });
+        return row;
     }
 
-    public static Control Empty(string message)
-    {
-        var text = Secondary(message);
-        text.Margin = new Thickness(0, 8);
-        return text;
-    }
+    public static Control Empty(string message) => Secondary(message);
 
-    public static Border Card(Control content) => new()
-    {
-        Child = content, Padding = new Thickness(20), CornerRadius = new CornerRadius(12),
-        BorderThickness = new Thickness(1),
-        BorderBrush = new SolidColorBrush(Colors.Gray, 0.3)
-    };
+    public static Border Card(Control content) => ViewParts.Card(content);
+
+    public static Border SectionCard(Control heading, Control content) =>
+        Card(new StackPanel { Spacing = 12, Children = { heading, content } });
 
     public static DataGrid Table<T>(IReadOnlyList<T> rows, params DataGridColumn[] columns)
     {
@@ -65,7 +57,7 @@ internal static class LibraryParts
         {
             AutoGenerateColumns = false, IsReadOnly = true, CanUserReorderColumns = false,
             HeadersVisibility = DataGridHeadersVisibility.Column, ItemsSource = rows,
-            Height = Math.Clamp(rows.Count * 48 + 32, 100, 360), RowHeight = 48
+            Height = Math.Clamp(rows.Count * 48 + 34, 82, 360), RowHeight = 48
         };
         foreach (var column in columns) grid.Columns.Add(column);
         return grid;
@@ -90,7 +82,7 @@ internal static class LibraryParts
         Spacing = 2,
         Children =
         {
-            new SelectableTextBlock { Text = item.Serial, FontWeight = FontWeight.Medium },
+            ViewParts.TextOf(new SelectableTextBlock(), item.Serial, "body-strong"),
             Secondary(string.Join(" · ", new[] { item.Model.Length == 0 ? item.Kind : item.Model, item.Caliber,
                 item.Length.Length == 0 ? "" : item.Length + "″" }.Where(value => value.Length > 0)), 12)
         }

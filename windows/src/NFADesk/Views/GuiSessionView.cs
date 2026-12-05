@@ -162,7 +162,7 @@ public sealed class GuiSessionView : UserControl
                     FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal
                 };
                 if (style.Color is >= 0 and < 16) text.Foreground = palette[style.Color.Value];
-                else if (style.Dim) text.Foreground = Brushes.Gray;
+                else if (style.Dim) text.Foreground = ViewParts.ThemeBrush("TextFillColorSecondaryBrush");
                 if (style.Underline) text.TextDecorations = TextDecorations.Underline;
                 line.Inlines.Add(text);
             }

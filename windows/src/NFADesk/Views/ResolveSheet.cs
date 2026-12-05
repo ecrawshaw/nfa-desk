@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using static NFADesk.Views.FilingControls;
@@ -12,7 +13,7 @@ public sealed class ResolveSheet : FilingSheet
     private readonly Dictionary<string, string> numbers = [];
     private readonly HashSet<string> resolved = [];
     private readonly StackPanel rows = Stack(14);
-    private readonly SelectableTextBlock error = Label(null, ErrorBrush);
+    private readonly InfoBar error = ErrorNotice();
     private readonly Button close;
     private string[] displayed = [];
     private bool working;

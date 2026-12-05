@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Settings;
@@ -14,32 +15,27 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
 {
     public static StackPanel Stack(params Control[] children)
     {
-        var panel = new StackPanel { Spacing = 10 };
+        var panel = new StackPanel { Spacing = 8 };
         panel.Children.AddRange(children);
         return panel;
     }
 
     public static StackPanel Group(string title, params Control[] children)
     {
-        var panel = Stack(ViewParts.Text(title, 16, true));
-        panel.Margin = new Thickness(0, 0, 0, 14);
+        var panel = Stack(ViewParts.BodyStrong(title));
+        panel.Margin = new Thickness(0, 0, 0, 8);
         panel.Children.AddRange(children);
         return panel;
     }
 
     public static SelectableTextBlock Selectable(string? text, IBrush? color = null)
     {
-        var label = new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
-        if (color is not null) label.Foreground = color;
+        var label = ViewParts.TextOf(new SelectableTextBlock(), text, "body");
+        if (color is not null) ViewParts.ApplyTone(label, color);
         return label;
     }
 
-    public static TextBlock Note(string text)
-    {
-        var label = ViewParts.Text(text, 13);
-        label.Opacity = .72;
-        return label;
-    }
+    public static TextBlock Note(string text) => ViewParts.Caption(text);
 
     public static Button AsyncButton(string label, Func<Task> work, bool accent = false) =>
         ViewParts.Button(label, async () => await work(), accent);
@@ -56,7 +52,7 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
     public static Control Labeled(string title, Control field)
     {
         AutomationProperties.SetName(field, title);
-        return new StackPanel { Spacing = 4, Children = { ViewParts.Text(title), field } };
+        return new StackPanel { Spacing = 4, Children = { ViewParts.BodyStrong(title), field } };
     }
 
     public static TextBox Input(string value, Action<string> change, bool uppercase = false, bool multiline = false)
@@ -180,17 +176,60 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
     public Control File(SettingsForm form, string title, string path, params string[] extensions) =>
         File(title, () => form.Text(path), value => form.SetText(path, value), extensions);
 
-    public Control File(string title, Func<string> get, Action<string> set, string[] extensions, Func<string, Task>? chosen = null)
+    public Control File(string title, Func<string> get, Action<string> set, string[] extensions,
+        Func<string, Task>? chosen = null, TextBlock? validation = null, Func<Task<string?>>? pick = null)
     {
         var show = ViewParts.Button("Show", () => Reveal(get()));
-        show.IsEnabled = get().Length != 0;
-        var input = Input(get(), value => { set(value); show.IsEnabled = value.Length != 0; });
-        return Labeled(title, Trailing(input, AsyncButton("Choose…", async () =>
+        var file = ViewParts.BodyStrong(null);
+        var status = validation ?? ViewParts.Caption(null);
+        var details = new StackPanel { Spacing = 4, Children = { file, status } };
+        var icon = new SymbolIcon { Symbol = Symbol.Document, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        DockPanel.SetDock(icon, Dock.Left);
+        var chip = ViewParts.Card(new DockPanel { Children = { icon, details } }, 8);
+        void Refresh(string path)
         {
-            if (await PickFileAsync(extensions, title) is not { } file) return;
-            input.Text = file;
-            if (chosen is not null) await chosen(file);
-        }), show));
+            string? resolved = null;
+            try { if (path.Length != 0) resolved = ResolvePath(path, model.Workspace); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { }
+            file.Text = path.Length == 0 ? "No file selected" : Path.GetFileName(path);
+            show.IsEnabled = path.Length > 0;
+            if (validation is null)
+            {
+                var exists = resolved is not null && System.IO.File.Exists(resolved);
+                status.Text = path.Length == 0 ? "Choose a file to check it" : exists ? "✓  File found" : "⚠  Missing";
+                status.Classes.Set("success-text", exists);
+                status.Classes.Set("warning-text", path.Length > 0 && !exists);
+            }
+            ToolTip.SetTip(chip, resolved ?? (path.Length == 0 ? null : path));
+        }
+        async Task Apply(string path, bool picked)
+        {
+            set(path);
+            Refresh(path);
+            if (picked && chosen is not null) await chosen(path);
+        }
+        Refresh(get());
+        var choose = AsyncButton("Choose…", async () =>
+        {
+            if (await (pick is null ? PickFileAsync(extensions, title) : pick()) is { } path)
+                await Apply(path, picked: true);
+        });
+        var edit = new Button { Content = "…" };
+        AutomationProperties.SetName(edit, $"Edit path for {title}");
+        ToolTip.SetTip(edit, "Edit path…");
+        var flyout = new Flyout();
+        var input = new TextBox { Watermark = "Enter a file path", MinWidth = 280 };
+        AutomationProperties.SetName(input, title);
+        var apply = AsyncButton("Apply", async () =>
+        {
+            await Apply(input.Text ?? "", picked: false);
+            flyout.Hide();
+        }, accent: true);
+        flyout.Content = Stack(ViewParts.BodyStrong("Edit path"), input, apply);
+        flyout.Opening += (_, _) => { input.Text = ""; ToolTip.SetTip(input, get()); };
+        flyout.Opened += (_, _) => input.Focus();
+        edit.Flyout = flyout;
+        return Labeled(title, Trailing(chip, choose, show, edit));
     }
 
     public Control Person(Func<JSONValue> get, Action<JSONValue> set, SettingsOptions options, bool full)
@@ -239,16 +278,22 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
         Field(form, "County (without County)", "cleo.address.county"),
         Picker("State", form.Text("cleo.address.state"), form.Options.States, state => form.SetText("cleo.address.state", state)));
 
-    public Control Options(SettingsForm form)
+    public Control Options(SettingsForm form) => Stack(FilingOptions(form), BackupFolder(form));
+
+    public static Control FilingOptions(SettingsForm form)
     {
         CheckBox Flag(string title, string key) => Toggle(title, form.Flag(key),
             value => form.Set(key, JSONValue.Bool(value)));
-        var backup = Input(form.Text("backup_folder"), value => form.SetText("backup_folder", value));
         return Stack(
             Flag("Put the serial in eForms' Internal Control Number (makes the dashboard searchable by serial)", "icn_serial"),
             Flag("Make the CLEO packet right after each batch (off: Advanced > Make CLEO packets, for several batches)", "cleo_packet_after_batch"),
-            Flag("Check for new versions", "update_check"),
-            Labeled("Backup folder (optional: a USB drive or cloud folder)", Trailing(backup, AsyncButton("Choose…", async () =>
+            Flag("Check for new versions", "update_check"));
+    }
+
+    public Control BackupFolder(SettingsForm form)
+    {
+        var backup = Input(form.Text("backup_folder"), value => form.SetText("backup_folder", value));
+        return Labeled("Backup folder (optional: a USB drive or cloud folder)", Trailing(backup, AsyncButton("Choose…", async () =>
             {
                 if (TopLevel.GetTopLevel(host) is not { } window) return;
                 try
@@ -260,7 +305,7 @@ internal sealed class SettingsFields(Control host, MainViewModel model, Action<s
                     if (folders.FirstOrDefault()?.TryGetLocalPath() is { } folder) backup.Text = folder;
                 }
                 catch (Exception ex) { showError(ex.Message); }
-            }))));
+            })));
     }
 
     public Control SupportingDocuments(SettingsForm form)

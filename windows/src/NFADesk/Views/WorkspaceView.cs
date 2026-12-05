@@ -19,7 +19,7 @@ public sealed class WorkspaceView : UserControl
     private readonly TextBlock sessionStatus = Secondary("", 12);
     private readonly TextBlock workflow = Secondary("", 12);
     private readonly TextBlock shortcut = Secondary("", 11);
-    private readonly TextBlock error = ViewParts.Text(null);
+    private readonly FluentAvalonia.UI.Controls.InfoBar error = FilingControls.ErrorNotice();
     private readonly Button interrupt;
     private readonly Button force;
     private readonly Button copy;
@@ -73,7 +73,6 @@ public sealed class WorkspaceView : UserControl
         DockPanel.SetDock(toolbar, Dock.Top);
         toolbar.Margin = new Thickness(0, 0, 0, 16);
 
-        error.Foreground = Brushes.IndianRed;
         DockPanel.SetDock(error, Dock.Top);
         error.Margin = new Thickness(0, 0, 0, 10);
         copy = new Button { Content = "Copy transcript" };
@@ -95,20 +94,23 @@ public sealed class WorkspaceView : UserControl
             Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = "▤", FontSize = 32, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brushes.SlateBlue },
+                new FluentAvalonia.UI.Controls.SymbolIcon
+                {
+                    Symbol = FluentAvalonia.UI.Controls.Symbol.Document, FontSize = 24,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                },
                 Centered(ViewParts.Text("Choose a workflow to get started", 16, true)),
                 Centered(Secondary("Start with the eForms menu. Each question appears here as buttons and fields."))
             }
         };
         sessionHost = new Border
         {
-            CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), ClipToBounds = true,
-            BorderBrush = new SolidColorBrush(Colors.Gray, 0.3),
+            Classes = { "card" }, Padding = new Thickness(0), ClipToBounds = true,
             Child = new Grid { Children = { gui, idle } }
         };
         Content = new DockPanel
         {
-            Margin = new Thickness(28),
+            Classes = { "page" },
             Children = { title, toolbar, error, footer, sessionHost }
         };
         AddHandler(KeyDownEvent, (_, e) =>
@@ -164,8 +166,7 @@ public sealed class WorkspaceView : UserControl
         interrupt.IsEnabled = model.StoppingSession?.StopRequested != true;
         force.IsVisible = model.Running && model.StoppingSession?.CanForceQuit == true;
         workflow.Text = model.Workflow?.Title() ?? "Ready";
-        error.Text = model.Error;
-        error.IsVisible = model.Error is not null;
+        FilingControls.ShowText(error, model.Error);
         gui.IsVisible = model.Workflow is not null && !model.UsingTerminal && model.Workflow != Workflow.Install;
         idle.IsVisible = model.Workflow is null;
         sessionHost.IsVisible = gui.IsVisible || idle.IsVisible;

@@ -16,7 +16,7 @@ public sealed class PhoneSheet : UserControl
     private readonly PhoneServer server;
     private readonly StackPanel details = Stack();
     private readonly StackPanel events = Stack();
-    private readonly SelectableTextBlock error = Selectable(null, Brushes.IndianRed);
+    private readonly FluentAvalonia.UI.Controls.InfoBar error = FilingControls.ErrorNotice();
     private readonly SelectableTextBlock link = Selectable(null);
     private readonly TextBlock scan = ViewParts.Text("");
     private readonly PhoneQrView qr = new() { Width = 220, Height = 220 };
@@ -94,8 +94,7 @@ public sealed class PhoneSheet : UserControl
         qr.InvalidateVisual();
         scan.Text = server.Qr is null ? "Open on your phone:" : "Scan it with your phone's camera, or open:";
         starting.IsVisible = !available && !stopping && server.Error is null && server.Running;
-        error.Text = server.Error ?? server.ProcessError;
-        error.IsVisible = error.Text is not null;
+        FilingControls.ShowText(error, server.Error ?? server.ProcessError);
         force.IsVisible = stopping && server.CanForceQuit;
         stop.Content = stopping ? server.CanForceQuit ? "Still stopping…" : "Stopping…" : "Stop sharing";
         stop.IsEnabled = !stopping;
@@ -109,8 +108,7 @@ public sealed class PhoneSheet : UserControl
         try { await clipboard.SetTextAsync(server.Link); }
         catch (Exception ex)
         {
-            error.Text = ex.Message;
-            error.IsVisible = true;
+            FilingControls.ShowText(error, ex.Message);
         }
     }
 

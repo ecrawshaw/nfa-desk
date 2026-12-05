@@ -1,117 +1,70 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
         x:Class="NFADesk.Views.MainWindow"
-        Title="NFA Desk" Width="1280" Height="820" MinWidth="1060" MinHeight="700">
-  <Window.Styles>
-    <Style Selector="Button.sidebar">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="10,8" />
-    </Style>
-    <Style Selector="Button.sidebar.selected">
-      <Setter Property="Background" Value="{DynamicResource SystemControlHighlightListAccentLowBrush}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-  </Window.Styles>
+        Title="NFA Desk" Width="1280" Height="820" MinWidth="1060" MinHeight="700"
+        TransparencyBackgroundFallback="{DynamicResource SolidBackgroundFillColorSecondaryBrush}">
   <DockPanel>
-    <Menu DockPanel.Dock="Top">
-      <MenuItem Header="_File">
-        <MenuItem Name="ChooseProject" Header="Choose Project Folder…" Command="{Binding ChooseWorkspaceCommand}" InputGesture="Ctrl+O" />
-        <MenuItem Name="ShowProject" Header="Show Project in File Explorer" Command="{Binding RevealCommand}" InputGesture="Ctrl+Shift+O" />
-        <Separator />
-        <MenuItem Name="RefreshInventory" Header="Refresh Inventory" Command="{Binding RefreshCommand}" InputGesture="Ctrl+R" />
-      </MenuItem>
-      <MenuItem Header="_Debug">
-        <MenuItem Name="UseAnotherHelper" Header="Use another helper folder…" Command="{Binding ChooseWorkspaceCommand}" />
-        <Separator />
-        <MenuItem Header="Show run logs" Command="{Binding ShowRunLogsCommand}" />
-        <MenuItem Header="Open last run log" Command="{Binding OpenLastRunLogCommand}" />
-        <MenuItem Header="Open crash log" Command="{Binding OpenCrashLogCommand}" />
-        <Separator />
-        <MenuItem Name="PreviewRun" Header="Preview run screen (sample data)" />
-        <MenuItem Name="Classic" Header="Classic helper (terminal)…" />
-      </MenuItem>
-      <MenuItem Header="_Workflows">
-        <MenuItem Name="SetUp" Header="Set Up NFA Desk…" Command="{Binding OpenSetupWizardCommand}" />
-        <Separator />
-        <MenuItem Name="Add" Header="Add Items…" InputGesture="Ctrl+N" />
-        <MenuItem Name="Check" Header="Check Setup…" />
-        <MenuItem Name="FileQueued" Header="File Queued Items…" />
-        <MenuItem Name="Settings" Header="Settings" />
-        <Separator />
-        <MenuItem Name="InterruptSession" Header="Interrupt Session" Command="{Binding InterruptCommand}" />
-      </MenuItem>
-    </Menu>
-    <Border Name="SessionBar" DockPanel.Dock="Top" Padding="14,8" IsVisible="False">
-      <StackPanel Orientation="Horizontal" Spacing="10">
+    <Border Name="SessionBar" DockPanel.Dock="Top" Padding="16,8" IsVisible="False">
+      <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Name="SessionStatus" VerticalAlignment="Center" />
         <Button Name="StopSession" Command="{Binding InterruptCommand}" />
         <Button Name="ForceQuit" Content="Force quit…" />
         <Button Name="DoneRun" Content="Done" Command="{Binding EndRunCommand}" />
       </StackPanel>
     </Border>
-    <Border Name="NoticeBanner" DockPanel.Dock="Top" Padding="15,9" Background="#1A367B56" IsVisible="False">
-      <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" />
-    </Border>
-    <Border Name="ErrorBanner" DockPanel.Dock="Top" Padding="15,9" Background="#28CE7823" IsVisible="False">
-      <DockPanel>
-        <Button Name="DismissError" DockPanel.Dock="Right" Content="Dismiss" />
-        <SelectableTextBlock Name="ErrorText" TextWrapping="Wrap" VerticalAlignment="Center" />
-      </DockPanel>
-    </Border>
+    <ui:InfoBar Name="NoticeBanner" DockPanel.Dock="Top" Margin="24,8" Severity="Success"
+                Message="{Binding Notice}" IsClosable="False" />
+    <ui:InfoBar Name="ErrorBanner" DockPanel.Dock="Top" Margin="24,8" Severity="Error" IsClosable="False">
+      <ui:InfoBar.ActionButton>
+        <Button Name="DismissError" Content="Dismiss" />
+      </ui:InfoBar.ActionButton>
+      <SelectableTextBlock Name="ErrorText" TextWrapping="Wrap" Margin="0,0,16,12" />
+    </ui:InfoBar>
     <Grid>
       <ContentControl Name="FullPage" IsVisible="False" />
-      <Grid Name="Library" ColumnDefinitions="206,*">
-        <Border Grid.Column="0" Padding="12,20,12,8"
-                Background="#0D808080">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Top" Spacing="6">
-              <TextBlock Text="NFA Desk" FontSize="22" FontWeight="SemiBold" Margin="8,2,0,19" />
-              <TextBlock Text="WORKSPACE" FontSize="10" FontWeight="SemiBold" Opacity=".64" Margin="10,0" />
-              <StackPanel Name="WorkspaceLinks" Spacing="3" />
-              <TextBlock Text="LIBRARY" FontSize="10" FontWeight="SemiBold" Opacity=".64" Margin="10,19,0,0" />
-              <StackPanel Name="LibraryLinks" Spacing="3" />
+      <ui:NavigationView Name="Library" PaneDisplayMode="Left" OpenPaneLength="208"
+                         IsBackButtonVisible="False" IsPaneToggleButtonVisible="False" IsSettingsVisible="False">
+        <ui:NavigationView.PaneHeader>
+          <TextBlock Text="NFA Desk" Classes="subtitle" Margin="16,20,8,12" />
+        </ui:NavigationView.PaneHeader>
+        <ui:NavigationView.FooterMenuItems>
+          <ui:NavigationViewItem Name="SidebarPhone" Content="Open on my phone" SelectsOnInvoked="False">
+            <ui:NavigationViewItem.IconSource><ui:SymbolIconSource Symbol="CellPhone" /></ui:NavigationViewItem.IconSource>
+          </ui:NavigationViewItem>
+          <ui:NavigationViewItem Name="SidebarSettings" Content="Settings" SelectsOnInvoked="False">
+            <ui:NavigationViewItem.IconSource><ui:SymbolIconSource Symbol="Settings" /></ui:NavigationViewItem.IconSource>
+          </ui:NavigationViewItem>
+        </ui:NavigationView.FooterMenuItems>
+        <ui:NavigationView.PaneFooter>
+          <StackPanel Margin="16,8,16,8" Spacing="4">
+            <Separator Margin="0,0,0,4" />
+            <TextBlock Name="WorkspaceName" Classes="body-strong" TextWrapping="Wrap" />
+            <TextBlock Name="WorkspaceStorage" Classes="caption" />
+          </StackPanel>
+        </ui:NavigationView.PaneFooter>
+        <DockPanel>
+          <Grid Name="PageToolbar" DockPanel.Dock="Top" ColumnDefinitions="*,Auto"
+                MaxWidth="1080" Margin="24,16,24,0" ColumnSpacing="16">
+            <StackPanel Name="InventoryHeading" Spacing="4">
+              <TextBlock Text="The pipeline" Classes="title" />
+              <TextBlock Text="From first serial to finished build. Everything in its place." Classes="secondary" />
             </StackPanel>
-            <StackPanel DockPanel.Dock="Bottom" Spacing="5">
-              <Button Name="SidebarSettings" Classes="sidebar" Content="Settings" />
-              <Button Name="SidebarPhone" Classes="sidebar" Content="Open on my phone" />
-              <Separator />
-              <TextBlock Name="WorkspaceName" FontWeight="SemiBold" Margin="10,2" TextWrapping="Wrap" />
-              <TextBlock Name="WorkspaceStorage" FontSize="11" Opacity=".67" Margin="10,0,0,5" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ProgressBar Name="RefreshProgress" Width="32" IsIndeterminate="True" IsVisible="False" />
+              <Button Name="CheckApprovals" Content="Check approvals" />
+              <Button Name="AddItems" Content="Add items" Classes="accent" />
+              <Button Name="More" Content="…" AutomationProperties.Name="More inventory actions" />
             </StackPanel>
-            <Panel />
-          </DockPanel>
-        </Border>
-        <DockPanel Grid.Column="1">
-          <Border DockPanel.Dock="Top" Padding="24,13"
-                  BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
-            <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <ProgressBar Name="RefreshProgress" Width="32" IsIndeterminate="True" IsVisible="False" />
-                <Button Name="RefreshToolbar" Content="Refresh" Command="{Binding RefreshCommand}" />
-                <Button Name="CheckApprovals" Content="Check approvals" />
-                <Button Name="AddItems" Content="Add items" Classes="accent" />
-              </StackPanel>
-              <StackPanel Spacing="3">
-                <TextBlock Name="SectionTitle" FontSize="17" FontWeight="SemiBold" />
-                <TextBlock Name="SectionSubtitle" FontSize="12" Opacity=".69" />
-              </StackPanel>
-            </DockPanel>
-          </Border>
-          <Border Name="SetupBanner" DockPanel.Dock="Top" Padding="24,8" Background="#1A4D77C8" IsVisible="False">
-            <DockPanel>
-              <Button Name="ContinueSetup" DockPanel.Dock="Right" />
-              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <TextBlock Name="SetupBannerTitle" FontWeight="SemiBold" />
-                <TextBlock Name="SetupStorage" Opacity=".7" />
-              </StackPanel>
-            </DockPanel>
-          </Border>
+          </Grid>
+          <ui:InfoBar Name="SetupBanner" DockPanel.Dock="Top" Margin="24,16,24,0" MaxWidth="1080" IsClosable="False">
+            <ui:InfoBar.ActionButton>
+              <Button Name="ContinueSetup" />
+            </ui:InfoBar.ActionButton>
+          </ui:InfoBar>
           <ContentControl Name="Page" />
         </DockPanel>
-      </Grid>
+      </ui:NavigationView>
     </Grid>
   </DockPanel>
 </Window>

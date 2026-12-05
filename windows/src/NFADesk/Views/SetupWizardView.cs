@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Settings;
@@ -21,12 +22,12 @@ public sealed partial class SetupWizardView : UserControl
     private readonly CleoCopyRows cleoCopies;
     private readonly HashSet<SetupStep> attempted = [];
     private readonly Dictionary<string, SelectableTextBlock> documentStatus = [];
-    private readonly ScrollViewer scroll = new();
+    private readonly ScrollViewer scroll = new() { Padding = new Thickness(0, 0, 16, 0) };
     private readonly StackPanel rail = Stack();
     private readonly StackPanel footer = Stack();
     private readonly StackPanel heading = Stack();
     private readonly StackPanel errors = Stack();
-    private readonly SelectableTextBlock error = Selectable(null, Brushes.IndianRed);
+    private readonly InfoBar error = ViewParts.Notice(InfoBarSeverity.Error);
     private readonly Button later;
     private CancellationTokenSource? pendingValidation;
     private SetupStep? renderedStep;
@@ -82,12 +83,14 @@ public sealed partial class SetupWizardView : UserControl
         DockPanel.SetDock(stepErrors, Dock.Bottom);
         footer.Margin = new Thickness(0, 12, 0, 0);
         DockPanel.SetDock(footer, Dock.Bottom);
+        var card = ViewParts.Card(scroll);
+        card.VerticalAlignment = VerticalAlignment.Top;
         var content = new DockPanel
         {
-            Margin = new Thickness(30, 16, 30, 18), Children = { heading, footer, stepErrors, scroll }
+            Classes = { "page" }, Margin = new Thickness(24, 16, 24, 24), Children = { heading, footer, stepErrors, card }
         };
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("228,*") };
-        layout.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(16, 128, 128, 128)), Child = sidebar });
+        layout.Children.Add(ViewParts.Card(sidebar, 0));
         Grid.SetColumn(content, 1);
         layout.Children.Add(content);
         Content = new DockPanel { Children = { header, layout } };

@@ -1,5 +1,7 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using NFADesk.ViewModels;
@@ -13,10 +15,10 @@ public sealed class NfaAddSheet : FilingSheet
 
     private readonly FilingNfaDraft draft = new();
     private readonly FilingPreview<FilingNfaDraft.Check> preview = new();
-    private readonly Grid form = new() { ColumnDefinitions = new("145,*"), ColumnSpacing = 14, RowSpacing = 9 };
+    private readonly Grid form = new() { ColumnDefinitions = new("145,*"), ColumnSpacing = 16, RowSpacing = 8 };
     private readonly Dictionary<string, SelectableTextBlock> fieldErrors = [];
-    private readonly SelectableTextBlock serverError = Label(null, ErrorBrush);
-    private readonly SelectableTextBlock error = Label(null, ErrorBrush);
+    private readonly InfoBar serverError = ErrorNotice();
+    private readonly InfoBar error = ErrorNotice();
     private readonly TextBlock unit = FieldLabel("Caliber");
     private readonly Button add;
     private readonly Button cancel;
@@ -46,7 +48,16 @@ public sealed class NfaAddSheet : FilingSheet
         AddField("barrel_length", "Barrel length (in)", "bolt closed, rod to the bolt face");
         AddField("overall_length", "Overall length (in)", "stock fully extended");
         AddField("description", "Description", "optional, 120 max; MULTI receiver: RECEIVER MARKED MULTI");
-        AddField("photo", "Markings photo", "optional JPG/PDF up to 3 MB", chooseFile: true);
+        var photoFields = new SettingsFields(this, model, message => { saveError = message; Render(); });
+        var photo = photoFields.File("Markings photo", () => draft["photo"], value =>
+        {
+            draft["photo"] = value;
+            RefreshPreview();
+        }, ["jpg", "jpeg", "png", "pdf"], pick: ChoosePhotoAsync);
+        var photoIssue = fieldErrors["photo"] = Label(null, ErrorBrush, 12);
+        Grid.SetColumnSpan(photo, 2);
+        AddRow(form, photo);
+        AddRow(form, Secondary("optional JPG/PDF up to 3 MB", 12), photoIssue);
         var otherError = fieldErrors["other"] = Label(null, ErrorBrush);
         AddRow(form, new TextBlock(), otherError);
 
@@ -54,7 +65,7 @@ public sealed class NfaAddSheet : FilingSheet
         add = ViewParts.Button("Add to the queue", () => _ = SaveAsync(), accent: true);
         Content = Layout(Stack(12, ViewParts.Text("Add an SBR, SBS or AOW", 22, true),
             Secondary("Everything comes from the receiver's markings: model and serial exactly as engraved, ONE caliber. When you file, the manufacturer is found in eForms' list by name."),
-            serverError), Scroll(form), Stack(8, error, Footer(null, cancel, add)), 14);
+            serverError), Scroll(ViewParts.Card(form)), Stack(8, error, Footer(null, cancel, add)));
         preview.Changed += Render;
         AttachedToVisualTree += (_, _) => RefreshPreview();
         DetachedFromVisualTree += (_, _) => { closed = true; preview.Invalidate(); };
@@ -63,7 +74,7 @@ public sealed class NfaAddSheet : FilingSheet
 
     protected override bool PreventClose => saving;
 
-    private void AddField(string key, string label, string hint, TextBlock? fieldLabel = null, bool chooseFile = false)
+    private void AddField(string key, string label, string hint, TextBlock? fieldLabel = null)
     {
         var input = Named(new TextBox { Text = draft[key], Watermark = hint }, label);
         if (fieldLabel is not null)
@@ -77,19 +88,12 @@ public sealed class NfaAddSheet : FilingSheet
             RefreshPreview();
         };
         var issue = fieldErrors[key] = Label(null, ErrorBrush, 12);
-        Control control = input;
-        if (chooseFile)
-        {
-            var row = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6 };
-            AddRow(row, input, ViewParts.Button("Choose…", () => _ = ChoosePhotoAsync(input)));
-            control = row;
-        }
-        AddRow(form, fieldLabel ?? FieldLabel(label), Stack(2, control, issue));
+        AddRow(form, fieldLabel ?? FieldLabel(label), Stack(4, input, issue));
     }
 
-    private async Task ChoosePhotoAsync(TextBox input)
+    private async Task<string?> ChoosePhotoAsync()
     {
-        if (Dialog is not { } dialog) return;
+        if (Dialog is not { } dialog) return null;
         try
         {
             var files = await dialog.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -103,12 +107,13 @@ public sealed class NfaAddSheet : FilingSheet
                     }
                 ]
             });
-            if (!closed && files.FirstOrDefault()?.TryGetLocalPath() is { } path) input.Text = path;
+            return closed ? null : files.FirstOrDefault()?.TryGetLocalPath();
         }
         catch (Exception ex)
         {
             saveError = ex.Message;
             Render();
+            return null;
         }
     }
 

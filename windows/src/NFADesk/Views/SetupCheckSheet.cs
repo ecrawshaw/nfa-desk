@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using static NFADesk.Views.FilingControls;
@@ -21,7 +22,9 @@ public sealed class SetupCheckSheet : FilingSheet
         header.Children.AddRange([status, ViewParts.Text("Check setup", 22, true)]);
         settings = ViewParts.Button("Open Settings", () => _ = CloseThenAsync(() => Model.ShowSettings = true));
         settings.IsEnabled = !Model.Running;
-        Content = Layout(header, body, Footer(Secondary("Nothing here opens eForms.", 12), settings, CloseButton("Done", isDefault: true)));
+        var done = CloseButton("Done", isDefault: true);
+        done.Classes.Add("accent");
+        Content = Layout(header, body, Footer(Secondary("Nothing here opens eForms.", 12), settings, done));
 
         AttachedToVisualTree += (_, _) =>
         {
@@ -54,23 +57,19 @@ public sealed class SetupCheckSheet : FilingSheet
             var list = Stack(4);
             foreach (var check in checks)
             {
-                var (icon, color) = check.Level switch
+                var severity = check.Level switch
                 {
-                    "ok" => ("✓", SuccessBrush),
-                    "warn" => ("⚠", WarningBrush),
-                    _ => ("×", ErrorBrush)
+                    "ok" => InfoBarSeverity.Success,
+                    "warn" => InfoBarSeverity.Warning,
+                    _ => InfoBarSeverity.Error
                 };
-                var row = new Grid { ColumnDefinitions = new("20,*"), ColumnSpacing = 8, Margin = new Thickness(4) };
-                var text = Stack(2, ViewParts.Text(check.Label, strong: true));
-                if (!string.IsNullOrEmpty(check.Detail)) text.Children.Add(Label(check.Detail, size: 13));
-                AddRow(row, Label(icon, color, 17), text);
-                list.Children.Add(row);
+                list.Children.Add(ViewParts.Notice(severity, check.Detail, check.Label));
             }
             body.Content = Scroll(list);
         }
         catch (Exception ex)
         {
-            if (!closed) body.Content = Label(ex.Message, ErrorBrush);
+            if (!closed) body.Content = ErrorNotice(ex.Message);
         }
     }
 }

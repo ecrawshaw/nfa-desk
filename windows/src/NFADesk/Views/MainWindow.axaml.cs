@@ -1,11 +1,17 @@
 using System.ComponentModel;
+using System.Windows.Input;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 
@@ -16,7 +22,8 @@ public sealed partial class MainWindow : Window
     private readonly MainViewModel model;
     internal static string ThisComputer => OperatingSystem.IsWindows() ? "this PC" : "this Mac";
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(15) };
-    private readonly Dictionary<Section, Button> navigation = [];
+    private readonly Dictionary<Section, NavigationViewItem> navigation = [];
+    private readonly Dictionary<string, MenuItem> overflow = [];
     private readonly Dictionary<Section, Control> pages;
     private readonly WelcomeView welcome;
     private HelperSession? observedSession;
@@ -24,6 +31,7 @@ public sealed partial class MainWindow : Window
     private Window? previewWindow;
     private Window? workspaceWindow;
     private bool showingCloseGuard;
+    private bool settingsStartAdvanced;
     private object? currentFullPage;
 
     public MainWindow() : this(new MainViewModel()) { }
@@ -33,27 +41,32 @@ public sealed partial class MainWindow : Window
         this.model = model;
         AvaloniaXamlLoader.Load(this);
         DataContext = model;
+        if (OperatingSystem.IsWindows())
+        {
+            Background = Brushes.Transparent;
+            TransparencyLevelHint = [WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.None];
+        }
+        BuildOverflow();
+        var board = new BoardView(model);
+        var selectionBar = board.FindControl<Border>("SelectionBar")!;
+        selectionBar.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty)
+                Button("AddItems").Classes.Set("accent", !selectionBar.IsVisible);
+        };
         pages = new()
         {
-            [Section.Inventory] = new BoardView(model),
-            [Section.Approvals] = new ApprovalsPage(model),
-            [Section.CleoPackets] = new CleoPacketsPage(model),
-            [Section.Presets] = new PresetsPage(model),
-            [Section.Documents] = new DocumentsPage(model)
+            [Section.Inventory] = board,
+            [Section.Approvals] = new ApprovalsPage(model, CreatePageOverflow()),
+            [Section.CleoPackets] = new CleoPacketsPage(model, CreatePageOverflow()),
+            [Section.Presets] = new PresetsPage(model, CreatePageOverflow()),
+            [Section.Documents] = new DocumentsPage(model, CreatePageOverflow())
         };
         welcome = new WelcomeView(model);
         model.PickWorkspace = PickWorkspaceAsync;
         BuildNavigation();
+        AddMenuAccessKeys();
 
-        Menu("ShowProject").Header = OperatingSystem.IsWindows() ? "Show Project in File Explorer" : "Show Project in Finder";
-        Menu("PreviewRun").Click += (_, _) => model.ShowRunPreview = true;
-        Menu("Classic").Click += (_, _) => { model.ClassicTerminal = true; model.ShowClassicHelper = true; };
-        Menu("Add").Click += (_, _) => model.ShowAdd = true;
-        Menu("Check").Click += (_, _) => model.ShowSetup = true;
-        Menu("FileQueued").Click += (_, _) => model.OpenFiling();
-        Menu("Settings").Click += (_, _) => model.ShowSettings = true;
-        Button("SidebarSettings").Click += (_, _) => model.ShowSettings = true;
-        Button("SidebarPhone").Click += (_, _) => model.ShowPhone = true;
         Button("CheckApprovals").Click += (_, _) => model.OpenBrowserJob(BrowserJobMode.Approvals);
         Button("AddItems").Flyout = AddItemsFlyout(model);
         Button("DismissError").Click += (_, _) => { model.Error = null; model.SetupDraftError = null; };
@@ -89,21 +102,140 @@ public sealed partial class MainWindow : Window
 
     private T Get<T>(string name) where T : Control => this.FindControl<T>(name)!;
     private Button Button(string name) => Get<Button>(name);
-    private MenuItem Menu(string name) => Get<MenuItem>(name);
+    private MenuItem Menu(string name) => overflow[name];
     private void Text(string name, string? value) => Get<TextBlock>(name).Text = value;
     private void Show(string name, bool visible) => Get<Control>(name).IsVisible = visible;
 
     private void BuildNavigation()
     {
-        foreach (var section in Enum.GetValues<Section>())
+        var nav = Get<NavigationView>("Library");
+        nav.TemplateApplied += (_, args) =>
         {
-            var button = ViewParts.Button(section.Title(), () => model.Section = section);
-            button.Classes.Add("sidebar");
-            navigation.Add(section, button);
-            Get<StackPanel>(section is Section.Presets or Section.Documents ? "LibraryLinks" : "WorkspaceLinks")
-                .Children.Add(button);
+            // The stock left-pane template places custom metadata above the footer items.
+            if (args.NameScope.Find<ContentControl>("FooterContentBorder") is { } metadata &&
+                args.NameScope.Find<ScrollViewer>("FooterItemsScrollViewer") is { } links)
+            {
+                Grid.SetRow(metadata, 3);
+                Grid.SetRow(links, 2);
+            }
+        };
+        var icons = new (Section Section, Symbol Icon)[]
+        {
+            (Section.Inventory, Symbol.AllApps), (Section.Approvals, Symbol.Checkmark),
+            (Section.CleoPackets, Symbol.Mail), (Section.Presets, Symbol.Library),
+            (Section.Documents, Symbol.Document)
+        };
+        foreach (var (section, icon) in icons)
+        {
+            var item = new NavigationViewItem { Content = section.Title(), Tag = section, IconSource = new SymbolIconSource { Symbol = icon } };
+            navigation.Add(section, item);
+            nav.MenuItems.Add(item);
         }
+
+        nav.ItemInvoked += (_, args) =>
+        {
+            if (args.InvokedItemContainer is not NavigationViewItem item) return;
+            if (item.Tag is Section section) model.Section = section;
+            else if (item.Name == "SidebarSettings") model.ShowSettings = true;
+            else if (item.Name == "SidebarPhone") model.ShowPhone = true;
+        };
     }
+
+    private void BuildOverflow()
+    {
+        var menu = new MenuFlyout();
+        Button("More").Flyout = menu;
+        void Add(string name, string title, Action? action = null, Key key = Key.None,
+            KeyModifiers modifiers = KeyModifiers.Control, ICommand? command = null)
+        {
+            var item = action is null ? new MenuItem { Header = title, Command = command } : ViewParts.MenuItem(title, action);
+            item.Name = name;
+            if (key != Key.None)
+            {
+                var gesture = new KeyGesture(key, modifiers);
+                item.InputGesture = gesture;
+                KeyBindings.Add(new KeyBinding
+                {
+                    Gesture = gesture,
+                    Command = new RelayCommand(() =>
+                    {
+                        if (command is null) action!();
+                        else command.Execute(null);
+                    }, () => item.IsEnabled && (command?.CanExecute(null) ?? true))
+                });
+            }
+            overflow.Add(name, item);
+            menu.Items.Add(item);
+        }
+
+        Add("ChooseProject", "Choose Project Folder…", key: Key.O, command: model.ChooseWorkspaceCommand);
+        Add("ShowProject", OperatingSystem.IsWindows() ? "Show Project in File Explorer" : "Show Project in Finder",
+            key: Key.O, modifiers: KeyModifiers.Control | KeyModifiers.Shift, command: model.RevealCommand);
+        Add("RefreshInventory", "Refresh Inventory", key: Key.R, command: model.RefreshCommand);
+        Add("Export", "Export", command: model.ExportInventoryCommand);
+        menu.Items.Add(new Separator());
+        Add("SetUp", "Set Up NFA Desk…", command: model.OpenSetupWizardCommand);
+        Add("Add", "Add Items…", () => model.ShowAdd = true, Key.N);
+        Add("Check", "Check Setup…", () => model.ShowSetup = true);
+        Add("CheckApprovalsMenu", "Check approvals", () => model.OpenBrowserJob(BrowserJobMode.Approvals));
+        Add("FileQueued", "File Queued Items…", () => model.OpenFiling());
+        Add("InterruptSession", "Interrupt Session", command: model.InterruptCommand);
+        menu.Items.Add(new Separator());
+        Add("Advanced", "Advanced…", () => model.ShowAdvanced = true);
+        Add("BackUp", "Back up records", () => _ = model.BackUpAsync());
+        Add("Install", "Install / repair dependencies", () => _ = model.InstallForSetupAsync());
+
+        // Settings requires a ready workspace. Recovery commands also need an entry point before setup.
+        var recovery = new MenuItem { Name = "Recovery", Header = "Advanced" };
+        foreach (var command in DebugActions(model))
+        {
+            var item = ViewParts.MenuItem(command.Title, command.Action);
+            item.Name = command.Name;
+            recovery.Items.Add(item);
+            overflow.Add(command.Name, item);
+        }
+        menu.Items.Add(recovery);
+        overflow.Add("Recovery", recovery);
+    }
+
+    private void AddMenuAccessKeys()
+    {
+        void OpenOverflow()
+        {
+            var anchor = this.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
+                button.IsEffectivelyVisible && ReferenceEquals(button.Flyout, Button("More").Flyout));
+            if (anchor is not null) anchor.Flyout!.ShowAt(anchor);
+        }
+
+        void Bind(Key key, Action action) => KeyBindings.Add(new KeyBinding
+        {
+            Gesture = new KeyGesture(key, KeyModifiers.Alt), Command = new RelayCommand(action)
+        });
+        Bind(Key.F, OpenOverflow);
+        Bind(Key.W, OpenOverflow);
+        Bind(Key.D, () =>
+        {
+            if (!model.CanUseWorkspace) { OpenOverflow(); return; }
+            settingsStartAdvanced = true;
+            model.ShowSettings = true;
+        });
+    }
+
+    private Button CreatePageOverflow() => new()
+    {
+        Content = "…", Flyout = Button("More").Flyout,
+        [AutomationProperties.NameProperty] = "More page actions"
+    };
+
+    internal static (string Name, string Title, Action Action)[] DebugActions(MainViewModel model) =>
+    [
+        ("UseAnotherHelper", "Use another helper folder…", () => model.ChooseWorkspaceCommand.Execute(null)),
+        ("ShowRunLogs", "Show run logs", () => model.ShowRunLogsCommand.Execute(null)),
+        ("OpenLastRunLog", "Open last run log", () => model.OpenLastRunLogCommand.Execute(null)),
+        ("OpenCrashLog", "Open crash log", () => model.OpenCrashLogCommand.Execute(null)),
+        ("PreviewRun", "Preview run screen (sample data)", () => model.ShowRunPreview = true),
+        ("Classic", "Classic helper (terminal)…", () => { model.ClassicTerminal = true; model.ShowClassicHelper = true; })
+    ];
 
     internal static MenuFlyout AddItemsFlyout(MainViewModel model) => new()
     {
@@ -144,7 +276,9 @@ public sealed partial class MainWindow : Window
                 ShowBrowserJobSheet(mode);
                 break;
             case nameof(MainViewModel.ShowSettings) when model.ShowSettings:
-                ShowSheet("Settings", new SettingsView(model), () => model.ShowSettings = false); break;
+                var startAdvanced = settingsStartAdvanced;
+                settingsStartAdvanced = false;
+                ShowSheet("Settings", new SettingsView(model, startAdvanced), () => model.ShowSettings = false); break;
             case nameof(MainViewModel.ShowAdvanced) when model.ShowAdvanced:
                 ShowSheet("Advanced", new AdvancedSheet(model), () => model.ShowAdvanced = false); break;
             case nameof(MainViewModel.ShowPhone) when model.ShowPhone:
@@ -224,7 +358,7 @@ public sealed partial class MainWindow : Window
     private void UpdateChrome()
     {
         var items = model.Snapshot.Items;
-        foreach (var (section, button) in navigation)
+        foreach (var (section, item) in navigation)
         {
             var count = section switch
             {
@@ -233,40 +367,53 @@ public sealed partial class MainWindow : Window
                 Section.CleoPackets => items.Count(item => item.Status == "filed"),
                 _ => (int?)null
             };
-            button.Content = count is int number ? $"{section.Title()}   {number:N0}" : section.Title();
-            button.Classes.Set("selected", section == model.Section);
+            if (count is int number)
+            {
+                item.InfoBadge ??= new InfoBadge();
+                item.InfoBadge.Value = number;
+            }
         }
 
         var name = model.TrustName.Length == 0 ? "Your workspace" : model.TrustName;
         Text("WorkspaceName", name);
         Text("WorkspaceStorage", model.Snapshot.Remote ? "Server snapshot" : $"Stored on {ThisComputer}");
-        Text("SetupStorage", $"Your progress is saved on {ThisComputer}.");
-        Text("SectionTitle", model.Section.Title());
-        Text("SectionSubtitle", name);
+        Get<NavigationView>("Library").SelectedItem = navigation[model.Section];
+        var inventory = model.Section == Section.Inventory;
+        Show("PageToolbar", inventory);
         Get<ContentControl>("Page").Content = pages[model.Section];
-        Show("NoticeBanner", model.ActiveRun is null && model.Notice is not null);
+        Get<InfoBar>("NoticeBanner").IsOpen = model.ActiveRun is null && model.Notice is not null;
         var error = model.SetupDraftError ?? model.Error;
         Get<SelectableTextBlock>("ErrorText").Text = error;
-        Show("ErrorBanner", model.ActiveRun is null && error is not null);
-        var setupTitle = model.SetupBanner;
-        Show("SetupBanner", setupTitle is not null);
-        Text("SetupBannerTitle", setupTitle);
-        Button("ContinueSetup").Content = model.Snapshot.Configured && model.SetupChecks.Any(c => c.Level != "ok") ? "Fix" : "Continue setup";
+        Get<InfoBar>("ErrorBanner").IsOpen = model.ActiveRun is null && error is not null;
+        var setup = Get<InfoBar>("SetupBanner");
+        var needsFix = model.Snapshot.Configured && model.SetupChecks.Any(c => c.Level != "ok");
+        setup.Title = model.SetupBanner;
+        setup.Message = $"Your progress is saved on {ThisComputer}.";
+        setup.Severity = needsFix ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        setup.IsOpen = setup.Title is not null;
+        Button("ContinueSetup").Content = needsFix ? "Fix" : "Continue setup";
         Button("ContinueSetup").IsEnabled = model.CanSetUp;
 
         var canUse = model.CanUseWorkspace;
-        foreach (var item in new[] { "Add", "Check", "FileQueued", "Settings" }) Menu(item).IsEnabled = canUse;
+        foreach (var item in new[] { "Add", "Check", "FileQueued", "CheckApprovalsMenu" }) Menu(item).IsEnabled = canUse;
+        Menu("CheckApprovalsMenu").IsVisible = !inventory && model.Section != Section.Approvals;
         Menu("ChooseProject").IsVisible = model.ManagedFolder is null;
         Menu("ChooseProject").IsEnabled = model.ManagedFolder is null && model.CanSetUp;
         Menu("UseAnotherHelper").IsEnabled = model.CanSetUp;
         Menu("ShowProject").IsEnabled = model.Workspace is not null;
         Menu("RefreshInventory").IsEnabled = canUse && !model.Loading;
+        Menu("Export").IsVisible = inventory;
+        Menu("Export").IsEnabled = canUse;
         Menu("SetUp").IsEnabled = model.CanSetUp;
         Menu("InterruptSession").IsEnabled = model.Running;
         Menu("Classic").IsEnabled = canUse;
-        foreach (var button in new[] { "SidebarSettings", "SidebarPhone", "AddItems", "CheckApprovals" })
-            Button(button).IsEnabled = canUse;
-        Button("RefreshToolbar").IsEnabled = canUse && !model.Loading;
+        Menu("Recovery").IsVisible = !canUse;
+        foreach (var item in new[] { "Advanced", "BackUp", "Install" }) Menu(item).IsVisible = inventory;
+        Menu("Advanced").IsEnabled = Menu("BackUp").IsEnabled = canUse;
+        Menu("Install").IsEnabled = model.CanSetUp;
+        Get<NavigationViewItem>("SidebarSettings").IsEnabled = canUse;
+        Get<NavigationViewItem>("SidebarPhone").IsEnabled = canUse;
+        Button("AddItems").IsEnabled = Button("CheckApprovals").IsEnabled = canUse;
         Show("RefreshProgress", model.Loading);
         UpdatePage();
         UpdateSessionStrip();

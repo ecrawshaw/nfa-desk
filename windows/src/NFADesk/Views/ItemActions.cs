@@ -9,7 +9,7 @@ public sealed class ItemActions : UserControl
 {
     private readonly MainViewModel model;
     private readonly Window owner;
-    private readonly TextBlock error = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.IndianRed };
+    private readonly FluentAvalonia.UI.Controls.InfoBar error = FilingControls.ErrorNotice();
     private readonly StackPanel body = new() { Spacing = 9 };
     private InventoryItem item;
 
@@ -117,9 +117,9 @@ public sealed class ItemActions : UserControl
         if (Working || !model.CanUseWorkspace) return false;
         Working = true;
         body.IsEnabled = false;
-        error.Text = null;
+        FilingControls.ShowText(error, null);
         try { await model.EngineAsync<Ignored>(method, parameters); }
-        catch (Exception ex) { error.Text = ex.Message; return false; }
+        catch (Exception ex) { FilingControls.ShowText(error, ex.Message); return false; }
         finally
         {
             Working = false;

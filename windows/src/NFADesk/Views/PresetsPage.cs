@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Pages;
 using static NFADesk.Views.LibraryParts;
@@ -10,24 +11,24 @@ namespace NFADesk.Views;
 
 public sealed class PresetsPage : UserControl
 {
-    public PresetsPage(MainViewModel model)
+    public PresetsPage(MainViewModel model, Control? overflow = null)
     {
         Content = new ScrollViewer
         {
-            Content = new CatalogSection<LibraryPresetCatalog>(model, "presets", "Loading presets…", false,
-                Render, refresh => Header("Library", "Presets", "One pack. A consistent starting point for every item.", refresh))
-            { Margin = new Thickness(28) }
+            Padding = new Thickness(0, 0, 16, 0),
+            Content = new StackPanel
+            {
+                Classes = { "page" },
+                Children = { new CatalogSection<LibraryPresetCatalog>(model, "presets", "Loading presets…", false,
+                    Render, refresh => Header("Presets", "One pack. A consistent starting point for every item.", refresh, overflow)) }
+            }
         };
 
         IEnumerable<Control> Render(LibraryPresetCatalog catalog)
         {
             foreach (var problem in catalog.Problems)
-            {
-                var text = ViewParts.Text(problem);
-                text.Foreground = Brushes.DarkOrange;
-                yield return text;
-            }
-            if (catalog.Presets.Length == 0) yield return Empty("No presets found in presets/ or data/presets/.");
+                yield return ViewParts.Notice(InfoBarSeverity.Warning, problem);
+            if (catalog.Presets.Length == 0) yield return Card(Empty("No presets found in presets/ or data/presets/."));
             foreach (var preset in catalog.Presets)
             {
                 var use = ViewParts.Button("Use preset…", () =>
@@ -35,7 +36,7 @@ public sealed class PresetsPage : UserControl
                     if (!model.CanUseWorkspace) return;
                     model.PresetPreselect = preset.Id;
                     model.ShowPresets = true;
-                }, true);
+                }, accent: catalog.Presets.Length == 1);
                 use.Bind(IsEnabledProperty, new Avalonia.Data.Binding(nameof(MainViewModel.CanUseWorkspace)) { Source = model });
                 var content = new StackPanel { Spacing = 12 };
                 content.Children.Add(Across(ViewParts.Text(preset.Name, 19, true),

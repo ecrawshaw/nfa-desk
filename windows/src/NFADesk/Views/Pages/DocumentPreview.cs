@@ -30,7 +30,7 @@ internal static class DocumentPreview
         };
         var close = ViewParts.Button("Close", window.Close);
         close.IsCancel = true;
-        var actions = ViewParts.Row(ViewParts.Button("Open", () => model.OpenPath(file.Path)), close);
+        var actions = ViewParts.Row(ViewParts.Button("Open", () => model.OpenPath(file.Path), accent: true), close);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 12, Margin = new Thickness(16) };
         Grid.SetRow(actions, 1);

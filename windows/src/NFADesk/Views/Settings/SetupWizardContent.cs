@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Settings;
@@ -24,7 +25,6 @@ public sealed partial class SetupWizardView
             {
                 group = item.Group();
                 var label = Note(group);
-                label.FontSize = 11;
                 label.Margin = new Thickness(8, 12, 0, 0);
                 rail.Children.Add(label);
             }
@@ -36,12 +36,13 @@ public sealed partial class SetupWizardView
             rail.Children.Add(button);
         }
         heading.Children.Clear();
-        heading.Children.AddRange([Note($"STEP {(int)Step} OF 12"), ViewParts.Text(Step.Title(), 28, true), Note(Subtitle()), error]);
+        heading.Children.AddRange([Note($"STEP {(int)Step} OF 12"), ViewParts.Title(Step.Title()), Note(Subtitle()), error]);
 
         var previous = Step.Previous(Individual);
         footer.Children.Clear();
         back = previous is { } destination ? ViewParts.Button("Back", () => Navigate(destination)) : null;
-        advance = AsyncButton(Step == SetupStep.Practice ? "Go to your inventory" : "Continue", AdvanceAsync, accent: true);
+        advance = AsyncButton(Step == SetupStep.Practice ? "Go to your inventory" : "Continue", AdvanceAsync,
+            accent: Step is not (SetupStep.Install or SetupStep.Practice));
         advance.IsDefault = true;
         footer.Children.Add(new Separator());
         workingIndicator = new ProgressBar { Width = 36, IsIndeterminate = true };
@@ -84,19 +85,19 @@ public sealed partial class SetupWizardView
             scroll.IsEnabled = true;
         if (advance is not null) advance.IsEnabled = CanAdvance();
         if (back is not null) back.IsEnabled = !Locked;
-        error.Text = model.SetupDraftError ?? localError ?? form.Error ?? model.Error;
-        error.IsVisible = !string.IsNullOrEmpty(error.Text);
+        ViewParts.ShowNotice(error, model.SetupDraftError ?? localError ?? form.Error ?? model.Error);
         errors.Children.Clear();
         if (attempted.Contains(Step) && Step != SetupStep.Check)
             foreach (var problem in form.Validation.Errors.Where(problem => Target(problem) == Step))
-                errors.Children.Add(Selectable(problem, Brushes.IndianRed));
+                errors.Children.Add(ViewParts.Notice(InfoBarSeverity.Error, problem));
         if (defaults is not null) defaults.IsVisible = form.Validation.Errors.Any(problem => Target(problem) == SetupStep.Options);
         foreach (var (key, label) in documentStatus)
         {
             var result = form.Validation.Documents.FirstOrDefault(document => document.Key == key);
             label.Text = result is null ? "Choose a file to check it" :
-                $"{(result.Level == "ok" ? "Valid" : result.Level == "missing" ? "Missing" : result.Level == "warn" ? "Check" : "Problem")} · {result.Detail}";
-            label.Foreground = result?.Level == "ok" ? Brushes.SeaGreen : result is null ? null : Brushes.DarkOrange;
+                $"{(result.Level == "ok" ? "✓  Valid" : result.Level == "missing" ? "⚠  Missing" : result.Level == "warn" ? "⚠  Check" : "⚠  Problem")} · {result.Detail}";
+            label.Classes.Set("success-text", result?.Level == "ok");
+            label.Classes.Set("warning-text", result is not null && result.Level != "ok");
         }
         updateEligibility?.Invoke();
         UpdateProgress();
@@ -147,7 +148,12 @@ public sealed partial class SetupWizardView
                 ViewParts.Row(fields.Link("Download eforms-form1", MainViewModel.HelperDownloadUrl.AbsoluteUri),
                     new Button { Content = "Choose eforms-form1 folder…", Command = model.ChooseWorkspaceCommand }),
                 Note("NFA Desk needs the helper’s preset support. For now, use the presets branch of ecrawshaw/eforms-form1.")));
-        if (workspace is not null) panel.Children.Add(Selectable(workspace, Brushes.SeaGreen));
+        if (workspace is not null)
+        {
+            var folder = ViewParts.Notice(InfoBarSeverity.Success, Path.GetFileName(workspace));
+            ToolTip.SetTip(folder, workspace);
+            panel.Children.Add(folder);
+        }
         panel.Children.Add(Note(Privacy));
         return panel;
     }
@@ -259,18 +265,23 @@ public sealed partial class SetupWizardView
         var path = TemplatePath(index);
         var panel = Stack(path is null ? Trailing(text, choose) : Trailing(text, choose,
             AsyncButton("Read again", () => ReadTemplateAsync(path, index, replacing: false))));
-        if (path is not null) panel.Children.Add(Selectable(path));
+        if (path is not null)
+        {
+            var file = ViewParts.BodyStrong(Path.GetFileName(path));
+            ToolTip.SetTip(file, path);
+            panel.Children.Add(Trailing(file, ViewParts.Button("Show", () => fields.Reveal(path))));
+        }
         if (form.IsTrust) panel.Children.Add(DocumentStatus($"template.{index}"));
         return panel;
     }
 
     private Control DocumentRow(string title, string key, params string[] extensions) =>
-        Stack(fields.File(form, title, key, extensions), DocumentStatus(key));
+        fields.File(title, () => form.Text(key), value => form.SetText(key, value), extensions,
+            validation: DocumentStatus(key));
 
-    private Control DocumentStatus(string key)
+    private SelectableTextBlock DocumentStatus(string key)
     {
-        var label = Selectable(null);
-        label.FontSize = 12;
+        var label = ViewParts.TextOf(new SelectableTextBlock(), null, "caption");
         documentStatus[key] = label;
         return label;
     }
@@ -281,7 +292,7 @@ public sealed partial class SetupWizardView
         var panel = Stack();
         if (form.IsTrust || form.NewTemplate.Length > 0) panel.Children.Add(PersonPicker());
         panel.Children.Add(Note("Each person needs one signed 5320.23 template (serial TEMPLATE, caliber 00). Make it here, or choose one you already have. Each person uses the CLEO where they live."));
-        panel.Children.Add(AsyncButton($"Make a 5320.23 template for {PersonName(index)}…", () => BuildTemplateAsync(index), accent: true));
+        panel.Children.Add(AsyncButton($"Make a 5320.23 template for {PersonName(index)}…", () => BuildTemplateAsync(index)));
         var person = Group(PersonName(index));
         if (form.IsTrust || index == 0)
         {
@@ -293,7 +304,7 @@ public sealed partial class SetupWizardView
         person.Children.AddRange([DocumentRow("Passport-style photo", $"{prefix}.photo", "jpg", "jpeg", "png"),
             DocumentRow("Fingerprint card (.eft)", $"{prefix}.eft", "eft")]);
         panel.Children.Add(person);
-        if (form.IsTrust) panel.Children.Add(Group("Trust document", DocumentRow("Trust document PDF", "files.trust_document", "pdf")));
+        if (form.IsTrust) panel.Children.Add(DocumentRow("Trust document PDF", "files.trust_document", "pdf"));
         panel.Children.Add(Group("Supporting documents · optional", fields.SupportingDocuments(form)));
         if (templateNote is not null) panel.Children.Add(Note(templateNote));
         return panel;
@@ -331,13 +342,13 @@ public sealed partial class SetupWizardView
         if (form.IsTrust)
             panel.Children.AddRange([PersonPicker(), Note("Review these alongside each person’s signed 5320.23. Their template remains the filing document.")]);
         var questions = Group("Questions 11.A–11.M.1");
-        var warning = Note("");
+        var warning = ViewParts.Notice(InfoBarSeverity.Informational);
         updateEligibility = () =>
         {
-            warning.Text = form.EligibilityYes
+            warning.Severity = form.EligibilityYes ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            ViewParts.ShowNotice(warning, form.EligibilityYes
                 ? "Stop here. This helper only files when every answer is No. Review the full question in eForms."
-                : "Every question needs an answer. The helper only files when every answer is No.";
-            warning.Foreground = form.EligibilityYes ? Brushes.IndianRed : null;
+                : "Every question needs an answer. The helper only files when every answer is No.");
         };
         var path = form.IsTrust ? $"responsible_persons.{PersonIndex}.answers" : "individual.answers";
         foreach (var question in form.Options.Questions) questions.Children.Add(Question(form, path, question, updateEligibility));
@@ -370,15 +381,9 @@ public sealed partial class SetupWizardView
 
     private Control CheckRow(string label, string detail, bool okay, SetupStep destination)
     {
-        var title = ViewParts.Text(okay ? $"✓  {label}" : label, 14, true);
-        title.Foreground = okay ? Brushes.SeaGreen : Brushes.DarkOrange;
-        var text = Stack(title);
-        if (detail.Length > 0) text.Children.Add(Selectable(detail));
-        return new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(16, 128, 128, 128)), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(12), Child = okay ? text : Trailing(text, ViewParts.Button("Fix", () => Navigate(destination)))
-        };
+        var action = okay ? null : ViewParts.Button("Fix", () => Navigate(destination));
+        return ViewParts.Notice(okay ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+            detail.Length == 0 ? null : detail, label, action);
     }
 
     private Control Practice()
@@ -402,7 +407,7 @@ public sealed partial class SetupWizardView
     }
 
     private TextBlock? installTitle;
-    private TextBlock? installError;
+    private InfoBar? installError;
     private ProgressBar? installProgress;
     private TextBox? installLog;
     private Button? installStart;
@@ -412,12 +417,11 @@ public sealed partial class SetupWizardView
     private Control Install()
     {
         installTitle = ViewParts.Text("", 16, true);
-        installError = ViewParts.Text("");
-        installError.Foreground = Brushes.IndianRed;
+        installError = ViewParts.Notice(InfoBarSeverity.Error);
         installProgress = new ProgressBar { Maximum = 4 };
         installStart = AsyncButton("Install dependencies", model.InstallForSetupAsync, accent: true);
         installStop = ViewParts.Button("Stop installation", model.Interrupt);
-        installLog = new TextBox { IsReadOnly = true, Height = 210, FontFamily = FontFamily.Parse("monospace"), FontSize = 11 };
+        installLog = new TextBox { IsReadOnly = true, Height = 210, FontFamily = FontFamily.Parse("monospace"), FontSize = 12 };
         var details = new Expander { Header = "Show details", Content = installLog, IsExpanded = showInstallDetails };
         details.Expanded += (_, _) => showInstallDetails = true;
         details.Collapsed += (_, _) => showInstallDetails = false;
@@ -451,10 +455,10 @@ public sealed partial class SetupWizardView
         {
             var done = exit == 0 || phase > item;
             label.Text = $"{(done ? "✓" : "○")}  {item.Title()}";
-            label.Foreground = done ? Brushes.SeaGreen : null;
+            label.Classes.Set("success-text", done);
         }
-        installError!.IsVisible = exit is not null and not 0;
-        installError.Text = $"The installer ended with exit code {exit}. Review the details, then retry.";
+        ViewParts.ShowNotice(installError!, exit is not null and not 0
+            ? $"The installer ended with exit code {exit}. Review the details, then retry." : null);
         installStart!.IsVisible = !running;
         installStart.IsEnabled = !Locked && workspace is not null;
         installStart.Content = exit is not null and not 0 ? "Retry" : model.Ready ? "Repair installation" : "Install dependencies";

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Settings;
@@ -37,7 +38,7 @@ public sealed class TemplateBuilderSheet : FilingSheet
     {
         this.person = person;
         this.known = known ?? new Dictionary<string, string>();
-        Content = Layout(Stack(4, ViewParts.Text("Make your 5320.23 template", 22, true),
+        Content = Layout(Stack(4, ViewParts.Title("Make your 5320.23 template"),
                 Secondary("Answer once, sign, and the app makes the ATF copy and the CLEO copy. Each filing stamps the serial, caliber and date.", 13)),
             body, footer, 12);
         body.Content = Loading("Loading the questionnaire…");
@@ -57,17 +58,17 @@ public sealed class TemplateBuilderSheet : FilingSheet
             var form = await Model.EngineAsync<FormPayload>("template_form", new { person = person + 1 });
             ShowForm(form);
         }
-        catch (Exception ex) { body.Content = Label(ex.Message, ErrorBrush); }
+        catch (Exception ex) { body.Content = ErrorNotice(ex.Message); }
     }
 
     private static string Initial(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
     private void ShowForm(FormPayload form)
     {
-        var panel = Stack(18);
+        var panel = Stack(16);
         foreach (var group in form.Groups)
         {
-            var section = Stack(10, ViewParts.Text(group.Title, 16, true));
+            var section = Stack(12, ViewParts.BodyStrong(group.Title));
             if (group.Note is { Length: > 0 }) section.Children.Add(Secondary(group.Note, 12));
             foreach (var field in group.Fields)
             {
@@ -77,12 +78,12 @@ public sealed class TemplateBuilderSheet : FilingSheet
                     ? raw.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet() : [];
                 section.Children.Add(Editor(field, start, list));
             }
-            panel.Children.Add(section);
+            panel.Children.Add(ViewParts.Card(section));
         }
-        panel.Children.Add(Stack(8, ViewParts.Text("Sign", 16, true),
+        panel.Children.Add(ViewParts.Card(Stack(8, ViewParts.BodyStrong("Sign"),
             Secondary("Sign with your mouse, trackpad or pen, the way you sign on paper. It goes on the signature line of both copies.", 12),
-            new Border { Child = pad, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Background = Brushes.White, CornerRadius = new CornerRadius(4) },
-            ViewParts.Button("Clear signature", pad.Clear)));
+            new Border { Child = pad, Classes = { "card" }, Padding = new Thickness(0) },
+            ViewParts.Button("Clear signature", pad.Clear))));
         panel.Children.Add(problems);
         body.Content = Scroll(panel);
         footer.Content = Footer(null, CloseButton(), ViewParts.Button("Make the PDFs", () => _ = BuildAsync(), accent: true));
@@ -136,18 +137,18 @@ public sealed class TemplateBuilderSheet : FilingSheet
         {
             var answers = Answers();
             var check = await Model.EngineAsync<Checked>("template_check", new { answers });
-            foreach (var problem in check.Problems) problems.Children.Add(Label(problem, ErrorBrush, 13));
+            foreach (var problem in check.Problems) problems.Children.Add(ErrorNotice(problem));
             if (check.Problems.Length > 0) return;
             if (pad.IsEmpty)
             {
-                problems.Children.Add(Label("Sign in the box above first.", ErrorBrush, 13));
+                problems.Children.Add(ErrorNotice("Sign in the box above first."));
                 return;
             }
             pad.SavePng(signature);
             built = await Model.EngineAsync<Built>("template_build", new { answers, signature, person = person + 1 });
             ShowPreview(built);
         }
-        catch (Exception ex) { problems.Children.Add(Label(ex.Message, ErrorBrush, 13)); }
+        catch (Exception ex) { problems.Children.Add(ErrorNotice(ex.Message)); }
         finally
         {
             try { File.Delete(signature); } catch (IOException) { }
@@ -161,10 +162,12 @@ public sealed class TemplateBuilderSheet : FilingSheet
         var pages = Stack(12, Secondary("Check every answer. This is the ATF copy; the CLEO copy is the same without the SSN, UPIN and serial.", 13));
         foreach (var file in result.Previews)
         {
-            try { pages.Children.Add(new Border { BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Child = new Image { Source = new Bitmap(file), Stretch = Stretch.Uniform } }); }
-            catch (Exception) { pages.Children.Add(Label($"Couldn't show {Path.GetFileName(file)}", WarningBrush, 12)); }
+            try { pages.Children.Add(ViewParts.Card(new Image { Source = new Bitmap(file), Stretch = Stretch.Uniform }, 0)); }
+            catch (Exception) { pages.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, $"Couldn't show {Path.GetFileName(file)}")); }
         }
-        pages.Children.Add(Secondary($"Saved in {Path.GetDirectoryName(result.Atf)}", 12));
+        var saved = ViewParts.Caption($"Saved in {Path.GetFileName(Path.GetDirectoryName(result.Atf))}");
+        ToolTip.SetTip(saved, Path.GetDirectoryName(result.Atf));
+        pages.Children.Add(saved);
         body.Content = Scroll(pages);
         footer.Content = Footer(null,
             ViewParts.Button("Back to edit", () => { body.Content = editor; footer.Content = Footer(null, CloseButton(), ViewParts.Button("Make the PDFs", () => _ = BuildAsync(), accent: true)); }),
@@ -198,7 +201,6 @@ public sealed class SignaturePad : Control
 {
     private readonly List<List<Point>> strokes = [];
     private List<Point>? current;
-    private static readonly Pen Ink = new(Brushes.Black, 2.4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
     public SignaturePad()
     {
@@ -251,15 +253,13 @@ public sealed class SignaturePad : Control
     {
         context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));  // hit-testable everywhere
         var baseline = Bounds.Height - 30;
-        context.DrawLine(new Pen(Brushes.LightGray, 1), new Point(16, baseline), new Point(Bounds.Width - 16, baseline));
-        Draw(context, strokes, default);
-    }
-
-    private static void Draw(DrawingContext context, IEnumerable<List<Point>> lines, Vector offset)
-    {
-        foreach (var stroke in lines)
+        context.DrawLine(new Pen(ViewParts.ThemeBrush("DividerStrokeColorDefaultBrush"), 1),
+            new Point(16, baseline), new Point(Bounds.Width - 16, baseline));
+        var ink = new Pen(ViewParts.ThemeBrush("TextFillColorPrimaryBrush"), 2.4,
+            lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        foreach (var stroke in strokes)
             for (var i = 1; i < stroke.Count; i++)
-                context.DrawLine(Ink, stroke[i - 1] - offset, stroke[i] - offset);
+                context.DrawLine(ink, stroke[i - 1], stroke[i]);
     }
 
     public void SavePng(string path) => File.WriteAllBytes(path, Png(strokes));

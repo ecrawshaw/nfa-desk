@@ -1,83 +1,54 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
              x:Class="NFADesk.Views.BoardView">
   <UserControl.Styles>
-    <Style Selector="Border.lane">
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
-      <Setter Property="Background" Value="#12808080" />
-      <Setter Property="Padding" Value="9" />
-    </Style>
-    <Style Selector="Border.lane.attention">
-      <Setter Property="Background" Value="#18D48B33" />
-    </Style>
-    <Style Selector="Border.card">
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
-      <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAltHighBrush}" />
-      <Setter Property="Padding" Value="9" />
-    </Style>
     <Style Selector="Border.card.selected">
-      <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColor}" />
-      <Setter Property="Background" Value="{DynamicResource SystemControlHighlightListAccentLowBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+      <Setter Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}" />
     </Style>
-    <Style Selector="Button.link">
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Style Selector="Button.item-details">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="4" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="25" RowSpacing="14">
-    <DockPanel Grid.Row="0">
-      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <Button Name="Export" Content="Export" />
-        <Button Name="More" Content="…" AutomationProperties.Name="More inventory actions" />
-      </StackPanel>
-      <StackPanel Spacing="5">
-        <TextBlock Text="The pipeline" FontSize="28" FontWeight="SemiBold" />
-        <TextBlock Text="From first serial to finished build. Everything in its place." Opacity=".68" />
-      </StackPanel>
+  <Grid Classes="page" Margin="24,16,24,24" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="12">
+    <DockPanel>
+      <TextBlock Name="Checked" DockPanel.Dock="Right" Classes="caption" VerticalAlignment="Center" />
+      <StackPanel Name="Summary" Orientation="Horizontal" Spacing="8" />
     </DockPanel>
-    <DockPanel Grid.Row="1" Margin="0,2,0,0">
-      <TextBlock Name="Checked" DockPanel.Dock="Right" FontSize="12" Opacity=".69" VerticalAlignment="Center" />
-      <StackPanel Name="Summary" Orientation="Horizontal" Spacing="15" />
-    </DockPanel>
-    <Border Name="NextSteps" Grid.Row="2" Background="#18D48B33" CornerRadius="7" Padding="12" IsVisible="False">
+    <ui:InfoBar Name="NextSteps" Grid.Row="1" Severity="Warning" IsClosable="False">
+      <ui:InfoBar.ActionButton>
+        <Button Name="NextAction" />
+      </ui:InfoBar.ActionButton>
+    </ui:InfoBar>
+    <Border Grid.Row="2" Classes="card" Padding="12">
       <DockPanel>
-        <Button Name="NextAction" DockPanel.Dock="Right" VerticalAlignment="Center" />
-        <StackPanel Spacing="3">
-          <TextBlock Name="NextTitle" FontWeight="SemiBold" />
-          <TextBlock Name="NextText" FontSize="12" Opacity=".72" TextWrapping="Wrap" />
+        <TextBox Name="Search" DockPanel.Dock="Right" Watermark="Search items" Width="208" AutomationProperties.Name="Search items" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Name="BoardMode" Content="Board" />
+          <Button Name="TableMode" Content="Table" />
+          <ComboBox Name="Filter" Width="152" AutomationProperties.Name="Status" />
         </StackPanel>
       </DockPanel>
     </Border>
-    <DockPanel Grid.Row="3">
-      <TextBox Name="Search" DockPanel.Dock="Right" Watermark="Search items" Width="208" AutomationProperties.Name="Search items" />
-      <StackPanel Orientation="Horizontal" Spacing="7">
-        <Button Name="BoardMode" Content="Board" />
-        <Button Name="TableMode" Content="Table" />
-        <ComboBox Name="Filter" Width="150" Margin="5,0,0,0" AutomationProperties.Name="Status" />
-      </StackPanel>
-    </DockPanel>
-    <Grid Grid.Row="4">
+    <Grid Grid.Row="3">
       <ScrollViewer Name="Lanes" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" />
-      <DataGrid Name="InventoryTable" IsVisible="False" AutoGenerateColumns="False" IsReadOnly="True"
-                SelectionMode="Extended" GridLinesVisibility="Horizontal" />
+      <Border Name="TableCard" Classes="card" VerticalAlignment="Top" MinHeight="120" Padding="0" ClipToBounds="True" IsVisible="False">
+        <DataGrid Name="InventoryTable" IsVisible="False" AutoGenerateColumns="False" IsReadOnly="True"
+                  SelectionMode="Extended" GridLinesVisibility="Horizontal" />
+      </Border>
       <TextBlock Name="EmptyTable" Padding="12" IsVisible="False" TextAlignment="Center"
-                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,44,0,0"
                  Text="No matching items&#10;Add items or change the search and status filter." />
     </Grid>
-    <DockPanel Grid.Row="5">
-      <TextBlock Name="Storage" DockPanel.Dock="Right" FontSize="12" Opacity=".69" />
-      <TextBlock Name="Total" FontSize="12" Opacity=".69" />
+    <DockPanel Grid.Row="4">
+      <TextBlock Name="Storage" DockPanel.Dock="Right" Classes="caption" />
+      <TextBlock Name="Total" Classes="caption" />
     </DockPanel>
-    <Border Name="SelectionBar" Grid.Row="6" Padding="12" CornerRadius="8" IsVisible="False"
-            Background="{DynamicResource SystemControlHighlightListAccentLowBrush}">
-      <StackPanel Orientation="Horizontal" Spacing="9">
-        <TextBlock Name="SelectedCount" VerticalAlignment="Center" />
+    <Border Name="SelectionBar" Grid.Row="5" Classes="card queued" Padding="12" IsVisible="False">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Name="SelectedCount" Classes="body-strong" VerticalAlignment="Center" />
         <Button Name="FileSelected" Classes="accent" />
         <Button Name="Practice" Content="Practice run" />
         <Button Name="Remove" Content="Remove" />

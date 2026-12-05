@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Layout;
+using FluentAvalonia.UI.Controls;
 using NFADesk.ViewModels;
 using NFADesk.ViewModels.Pages;
 using static NFADesk.Views.LibraryParts;
@@ -9,21 +10,22 @@ namespace NFADesk.Views;
 
 public sealed class DocumentsPage : UserControl
 {
-    public DocumentsPage(MainViewModel model)
+    public DocumentsPage(MainViewModel model, Control? overflow = null)
     {
-        var open = ViewParts.Button("Open documents folder", () => model.Reveal("out"));
+        var open = ViewParts.Button("Open documents folder", () => model.Reveal("out"), accent: true);
         open.Bind(IsEnabledProperty, new Avalonia.Data.Binding(nameof(MainViewModel.Workspace))
         {
             Source = model, Converter = Avalonia.Data.Converters.ObjectConverters.IsNotNull
         });
         Content = new ScrollViewer
         {
+            Padding = new Thickness(0, 0, 16, 0),
             Content = new StackPanel
             {
-                Margin = new Thickness(28), Spacing = 16,
+                Classes = { "page" }, Spacing = 16,
                 Children =
                 {
-                    Header("Library", "Documents", "Your workspace's generated documents, saved locally.", open),
+                    Header("Documents", "Your workspace's generated documents, saved locally.", open, overflow),
                     DocumentLibrary.Create(model)
                 }
             }
@@ -45,20 +47,31 @@ internal static class DocumentLibrary
         foreach (var group in groups)
         {
             var files = catalog.Files.Where(file => file.Group == group).ToArray();
-            yield return Heading(group, files.Length);
-            yield return files.Length == 0 ? Empty($"No {group.ToLowerInvariant()} saved yet.") :
-                Table(files, Column<DocumentCatalog.Document>("Document", file => new StackPanel
-                {
-                    Spacing = 2,
-                    Children =
-                    {
-                        new SelectableTextBlock { Text = file.Name, FontWeight = FontWeight.Medium },
-                        Secondary(file.Relative, 12)
-                    }
-                }), Column<DocumentCatalog.Document>("Modified", file => Secondary(
-                    DateTimeOffset.UnixEpoch.AddSeconds(file.Modified).ToLocalTime().ToString("MMM d, yyyy"), 13), 120),
-                Column<DocumentCatalog.Document>("Actions", file => Actions(model, file), 310));
+            yield return SectionCard(Heading(group, files.Length), files.Length == 0
+                ? Empty($"No {group.ToLowerInvariant()} saved yet.")
+                : Table(files, Column<DocumentCatalog.Document>("Document", FileLabel),
+                    Column<DocumentCatalog.Document>("Modified", file => ViewParts.Caption(
+                        DateTimeOffset.UnixEpoch.AddSeconds(file.Modified).ToLocalTime().ToString("MMM d, yyyy")), 108),
+                    Column<DocumentCatalog.Document>("Actions", file => Actions(model, file), 352)));
         }
+    }
+
+    private static Control FileLabel(DocumentCatalog.Document file)
+    {
+        var valid = File.Exists(file.Path);
+        var status = ViewParts.Caption(valid ? "✓  File found" : "⚠  Missing");
+        status.Classes.Add(valid ? "success-text" : "warning-text");
+        var name = ViewParts.TextOf(new SelectableTextBlock(), file.Name, "body-strong");
+        name.TextWrapping = Avalonia.Media.TextWrapping.NoWrap;
+        name.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
+        var icon = new SymbolIcon { Symbol = Symbol.Document, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        DockPanel.SetDock(icon, Dock.Left);
+        var label = new DockPanel
+        {
+            Children = { icon, new StackPanel { Spacing = 4, Children = { name, status } } }
+        };
+        ToolTip.SetTip(label, file.Path);
+        return label;
     }
 
     private static Control Actions(MainViewModel model, DocumentCatalog.Document file)

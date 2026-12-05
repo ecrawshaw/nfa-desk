@@ -1,5 +1,6 @@
 #!/bin/bash
 # Renders the Windows app's screens to PNGs on this Mac with made-up data (see tools/Screenshots).
+# Set NFADESK_SHOTS_THEME=dark for dark mode.
 #   windows/tools/screenshots.sh [out dir]   (default: $TMPDIR/nfa-screens); helper = $EFORMS_HELPER or ../eforms-form1
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"

@@ -45,8 +45,7 @@ public sealed class TextPrompt : UserControl
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
-                    pickerError.Text = ex.Message;
-                    pickerError.IsVisible = true;
+                    FilingControls.ShowText(pickerError, ex.Message);
                 }
                 finally { choose.IsEnabled = true; }
             };
@@ -97,7 +96,7 @@ public sealed class TextPrompt : UserControl
         input.CaretIndex = input.Text?.Length ?? 0;
     }
 
-    private readonly TextBlock pickerError = new() { IsVisible = false, Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap };
+    private readonly FluentAvalonia.UI.Controls.InfoBar pickerError = FilingControls.ErrorNotice();
 
     private async Task<string?> ChooseAsync(BridgePrompt prompt, string? text)
     {
@@ -133,7 +132,7 @@ public sealed class TextPrompt : UserControl
         void Hover(object? sender, DragEventArgs e)
         {
             var valid = DroppedPath(e) is not null;
-            target.BorderBrush = valid ? Brushes.SlateBlue : null;
+            target.BorderBrush = valid ? ViewParts.ThemeBrush("AccentFillColorDefaultBrush") : null;
             target.BorderThickness = valid ? new Thickness(2) : default;
             e.DragEffects = valid ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;

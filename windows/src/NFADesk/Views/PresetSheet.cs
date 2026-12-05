@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using NFADesk.Core;
@@ -19,7 +20,7 @@ public sealed class PresetSheet : FilingSheet
     private readonly StackPanel previewProblems = Stack(6);
     private readonly TextBlock previewCount = Secondary("· 0 items", 12, true);
     private readonly ProgressBar previewProgress = new() { Width = 36, Height = 4, IsIndeterminate = true, IsVisible = false };
-    private readonly SelectableTextBlock error = Label(null, ErrorBrush);
+    private readonly InfoBar error = ErrorNotice();
     private readonly ContentControl body = new();
     private readonly ContentControl footer = new();
     private readonly Button dismiss;
@@ -36,9 +37,9 @@ public sealed class PresetSheet : FilingSheet
     private string? saveError;
     private string[] added = [];
 
-    public PresetSheet(MainViewModel model) : base(model, 820, 760)
+    public PresetSheet(MainViewModel model) : base(model, 820, 800)
     {
-        var heading = Stack(6, Secondary("ADD ITEMS", 12, true), ViewParts.Text("Add from a preset", 24, true),
+        var heading = Stack(4, ViewParts.Title("Add from a preset"),
             Secondary("One pack. A consistent starting point for every item."));
         dismiss = Named(ViewParts.Button("×", Close), "Close");
         dismiss.VerticalAlignment = VerticalAlignment.Top;
@@ -56,7 +57,7 @@ public sealed class PresetSheet : FilingSheet
         var variantPanel = Stack(4, VariantRow(new Control[]
         {
             new TextBlock(), Secondary("Variant", 12), Secondary("Caliber", 12), Secondary("OAL", 12), Secondary("Count", 12)
-        }), new Separator(), new ScrollViewer { Content = variants, Height = 220 });
+        }), new Separator(), new ScrollViewer { Content = variants, MaxHeight = 288 });
         var keep = new RadioButton { Content = "Keep model names", GroupName = "PresetModelMode", IsChecked = true };
         var useNa = new RadioButton { Content = "Use “N/A”", GroupName = "PresetModelMode" };
         keep.IsCheckedChanged += (_, _) => { if (keep.IsChecked == true) SetMode("keep"); };
@@ -65,7 +66,7 @@ public sealed class PresetSheet : FilingSheet
         previewTable = Table(Array.Empty<PresetPreview.Row>(), 120);
         Column(previewTable, "Serial", nameof(PresetPreview.Row.SerialNumber));
         Column(previewTable, "Caliber", nameof(PresetPreview.Row.Caliber), 95);
-        Column(previewTable, "Length (in)", nameof(PresetPreview.Row.OverallLength), 95);
+        Column(previewTable, "Length (in)", nameof(PresetPreview.Row.OverallLength), 112);
         Column(previewTable, "Model", nameof(PresetPreview.Row.Model));
         previewTable.Columns.Add(new DataGridTemplateColumn
         {
@@ -79,7 +80,7 @@ public sealed class PresetSheet : FilingSheet
             })
         });
 
-        editor = Scroll(Stack(14, catalogProblems, row, Card(variantPanel), ViewParts.Row(keep, useNa),
+        editor = Scroll(Stack(12, catalogProblems, row, Card(variantPanel), ViewParts.Row(keep, useNa),
             ViewParts.Row(Secondary("INVENTORY PREVIEW", 12, true), previewCount, previewProgress),
             previewProblems, previewTable, Secondary("Serial numbers increment automatically.", 12)));
         var editorBody = new DockPanel();
@@ -120,7 +121,7 @@ public sealed class PresetSheet : FilingSheet
             var catalog = await Model.EngineAsync<PresetCatalog>("presets");
             if (closed) return;
             designs.ItemsSource = catalog.Presets;
-            foreach (var problem in catalog.Problems) catalogProblems.Children.Add(Label(problem, WarningBrush, 12));
+            foreach (var problem in catalog.Problems) catalogProblems.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, problem));
             if (catalog.Presets.Length == 0)
                 catalogProblems.Children.Add(Secondary("No presets found in presets/ or data/presets/."));
             var defaults = await Model.EngineAsync<AddDefaults>("add_defaults");
@@ -219,8 +220,10 @@ public sealed class PresetSheet : FilingSheet
         previewProgress.IsVisible = preview.Loading;
         previewProblems.Children.Clear();
         foreach (var problem in preview.Value?.Problems ?? [])
-            previewProblems.Children.Add(draft.IsInitialProblem(problem) ? Secondary(problem) : Label(problem, ErrorBrush));
-        previewTable.ItemsSource = preview.Value?.Rows ?? [];
+            previewProblems.Children.Add(draft.IsInitialProblem(problem) ? Secondary(problem) : ErrorNotice(problem));
+        var rows = preview.Value?.Rows ?? [];
+        previewTable.ItemsSource = rows;
+        previewTable.Height = Math.Clamp(rows.Length * 33 + 32, 34, 132);
         add.Content = saving ? "Adding…" : $"Add {ViewParts.Count(count, "item")}";
         add.IsEnabled = Ready;
         dismiss.IsEnabled = cancel.IsEnabled = picker.IsEnabled = !saving;
@@ -246,7 +249,8 @@ public sealed class PresetSheet : FilingSheet
         Render();
         if (added.Length == 0) return;
         preview.Invalidate();
-        body.Content = Stack(12, Label($"Added {ViewParts.Count(added.Length, "item")} to the queue", SuccessBrush), Label(string.Join(", ", added)));
+        body.Content = ViewParts.Notice(InfoBarSeverity.Success, string.Join(", ", added),
+            $"Added {ViewParts.Count(added.Length, "item")} to the queue");
         footer.Content = Footer(null, CloseButton("Close"),
             ViewParts.Button("File these now", () => _ = FileAddedAsync(), accent: true));
     }

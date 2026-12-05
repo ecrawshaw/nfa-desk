@@ -1,13 +1,15 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="NFADesk.Views.WelcomeView">
-  <StackPanel MaxWidth="480" Margin="25" Spacing="18"
+  <Border Classes="card" MaxWidth="512" Margin="24" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+  <StackPanel Spacing="16"
               HorizontalAlignment="Center" VerticalAlignment="Center">
-    <TextBlock Name="Heading" FontSize="32" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-    <TextBlock Name="Description" TextAlignment="Center" TextWrapping="Wrap" Opacity=".72" />
+    <TextBlock Name="Heading" Classes="title" TextAlignment="Center" TextWrapping="Wrap" />
+    <TextBlock Name="Description" TextAlignment="Center" TextWrapping="Wrap" Classes="secondary" />
     <Button Name="Install" Content="Install Dependencies" Classes="accent" HorizontalAlignment="Center" />
     <Button Name="Choose" Content="Choose eforms-form1 Folder…" HorizontalAlignment="Center" />
-    <TextBlock Name="Phase" FontWeight="SemiBold" />
+    <TextBlock Name="Phase" Classes="body-strong" />
     <TextBox Name="Log" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="330" />
   </StackPanel>
+  </Border>
 </UserControl>

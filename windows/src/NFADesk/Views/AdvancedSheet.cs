@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using Avalonia.Layout;
 using NFADesk.Core;
 using NFADesk.ViewModels;
@@ -19,7 +20,7 @@ public sealed class AdvancedSheet : FilingSheet
     private readonly StackPanel previewLines = Stack(2);
     private readonly StackPanel refileRows = Stack(8);
     private readonly StackPanel messages = Stack(4);
-    private readonly SelectableTextBlock error = Label(null, ErrorBrush);
+    private readonly InfoBar error = ErrorNotice();
     private readonly TextBox date = Named(new TextBox { Watermark = "MM/DD/YYYY", Width = 140 }, "Signature date");
     private readonly ComboBox previewPicker;
     private readonly ComboBox redatePicker;

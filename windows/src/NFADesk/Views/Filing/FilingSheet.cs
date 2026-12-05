@@ -5,6 +5,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using FluentAvalonia.UI.Controls;
 using NFADesk.ViewModels;
 
 namespace NFADesk.Views;
@@ -49,7 +50,7 @@ internal static class FilingControls
 {
     public static Control Layout(Control header, Control body, Control footer, double spacing = 16)
     {
-        var grid = new Grid { Margin = new Thickness(24), RowDefinitions = new("Auto,*,Auto"), RowSpacing = spacing };
+        var grid = new Grid { Classes = { "page" }, RowDefinitions = new("Auto,*,Auto"), RowSpacing = spacing };
         grid.Children.Add(header);
         Grid.SetRow(body, 1);
         grid.Children.Add(body);
@@ -79,7 +80,7 @@ internal static class FilingControls
         return panel;
     }
 
-    public static Control Scroll(Control content) => new ScrollViewer { Content = content };
+    public static Control Scroll(Control content) => new ScrollViewer { Content = content, Padding = new Thickness(0, 0, 16, 0) };
     public static Control Loading(string message) => new Border
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -90,25 +91,21 @@ internal static class FilingControls
 
     public static SelectableTextBlock Label(string? text, IBrush? color = null, double size = 14, bool strong = false)
     {
-        var label = new SelectableTextBlock
-        {
-            Text = text, FontSize = size, FontWeight = strong ? FontWeight.SemiBold : FontWeight.Normal,
-            TextWrapping = TextWrapping.Wrap, IsTabStop = false
-        };
-        if (color is not null) label.Foreground = color;
+        var label = ViewParts.TextOf(new SelectableTextBlock { IsTabStop = false }, text, ViewParts.TextStyle(size, strong));
+        if (color is not null) ViewParts.ApplyTone(label, color);
         return label;
     }
 
     public static TextBlock Secondary(string text, double size = 14, bool strong = false)
     {
         var label = ViewParts.Text(text, size, strong);
-        label.Opacity = 0.72;
+        label.Classes.Add("secondary");
         return label;
     }
 
-    public static IBrush ErrorBrush { get; } = Brushes.IndianRed;
-    public static IBrush WarningBrush { get; } = Brushes.DarkOrange;
-    public static IBrush SuccessBrush { get; } = Brushes.SeaGreen;
+    public static IBrush ErrorBrush => ViewParts.ErrorBrush;
+    public static IBrush WarningBrush => ViewParts.WarningBrush;
+    public static IBrush SuccessBrush => ViewParts.SuccessBrush;
     public static FontFamily Monospace { get; } = new("Consolas, Menlo, monospace");
 
     public static void ShowText(SelectableTextBlock label, string? text)
@@ -117,10 +114,27 @@ internal static class FilingControls
         label.IsVisible = !string.IsNullOrEmpty(text);
     }
 
-    public static Border Card(Control child, string color = "#167F7F7F") => new()
+    // Preserve selection and copy for error details inside the notice.
+    public static InfoBar ErrorNotice(string? text = null)
     {
-        Child = child, Background = Brush.Parse(color), CornerRadius = new CornerRadius(8), Padding = new Thickness(12)
-    };
+        var notice = ViewParts.Notice(InfoBarSeverity.Error);
+        notice.Content = Label(text, ErrorBrush);
+        ShowText(notice, text);
+        return notice;
+    }
+
+    public static void ShowText(InfoBar notice, string? text)
+    {
+        if (notice.Content is SelectableTextBlock label)
+        {
+            label.Text = text;
+            label.Margin = new Thickness(0, 0, 16, 12);
+            notice.IsOpen = !string.IsNullOrEmpty(text);
+        }
+        else ViewParts.ShowNotice(notice, text);
+    }
+
+    public static Border Card(Control child) => ViewParts.Card(child);
 
     public static void AddRow(Grid grid, params Control[] cells)
     {

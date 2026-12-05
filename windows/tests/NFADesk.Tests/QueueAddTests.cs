@@ -1,10 +1,14 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using FluentAvalonia.UI.Controls;
 using NFADesk.Core;
 using NFADesk.ViewModels;
 using NFADesk.Views;
@@ -109,6 +113,44 @@ public sealed class QueueAddTests
                 Assert.Equal(model.Snapshot.Items, table.ItemsSource!.Cast<InventoryItem>());
                 Click(board.FindControl<Button>("BoardMode")!);
                 await WaitForBoardRowsAsync(board, rows);
+            }
+            finally
+            {
+                foreach (var window in owner.OwnedWindows.ToArray()) window.Close();
+                owner.Close();
+            }
+        }, token);
+    }
+
+    [Fact(Skip = "Set NFADESK_TEST_HELPER to a helper checkout with its test environment installed.",
+        SkipUnless = nameof(HasFixtureHelper))]
+    public async Task NavigationAndAddShortcutReachTheirOriginalWorkflows()
+    {
+        using var directory = new TestDirectory();
+        var token = TestContext.Current.CancellationToken;
+        var workspace = await MakeFixtureAsync(directory, empty: false, token);
+        await HeadlessTest.RunAsync(async () =>
+        {
+            var model = CreateModel(directory, workspace);
+            var owner = new MainWindow(model);
+            owner.Show();
+            try
+            {
+                await model.RefreshInventoryAsync();
+                var nav = owner.FindControl<NavigationView>("Library")!;
+                var documents = nav.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Content, "Documents"));
+                var point = documents.TranslatePoint(documents.Bounds.Center - documents.Bounds.Position, owner)!.Value;
+                owner.MouseDown(point, MouseButton.Left);
+                owner.MouseUp(point, MouseButton.Left);
+                Assert.Equal(Section.Documents, model.Section);
+                Assert.Same(documents, nav.SelectedItem);
+
+                var more = Named<Button>(owner, "More page actions");
+                var flyout = Assert.IsType<MenuFlyout>(more.Flyout);
+                Assert.Contains(flyout.Items.OfType<MenuItem>(), item => Equals(item.Header, "File Queued Items…"));
+                more.Focus();
+                owner.KeyPressQwerty(PhysicalKey.N, RawInputModifiers.Control);
+                Assert.IsType<AddItemSheet>(Assert.Single(owner.OwnedWindows).Content);
             }
             finally
             {

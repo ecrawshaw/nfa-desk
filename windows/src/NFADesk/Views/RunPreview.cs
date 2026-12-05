@@ -16,7 +16,7 @@ public sealed class RunPreview : UserControl
 
         var heading = new Border
         {
-            Padding = new Thickness(22, 11), Background = RunParts.Panel,
+            Padding = new Thickness(24, 12), Classes = { "surface" },
             Child = RunParts.Stack(3, RunParts.Text("Run preview", 15, true),
                 RunParts.Text("Example Family Trust · sample data", 12, quiet: true))
         };
