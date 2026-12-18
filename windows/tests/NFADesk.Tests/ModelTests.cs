@@ -17,7 +17,8 @@ public sealed class ModelTests
         Assert.False(item.Matches("nonexistent"));
         Assert.Equal("…5678", InventoryItem.Masked(item.Application));
         Assert.Equal("", InventoryItem.Masked(""));
-        Assert.Equal("Example", item.DisplayModel);
+        Assert.Equal("N/A", item.DisplayModel);
+        Assert.Equal("Example", (item with { Model = "Example" }).DisplayModel);
         Assert.Equal("Pending", item.PipelineStatus);
         Assert.Equal("Needs attention", (item with { Status = "pending" }).PipelineStatus);
     }

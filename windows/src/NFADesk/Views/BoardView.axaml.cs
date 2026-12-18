@@ -336,7 +336,7 @@ public sealed partial class BoardView : UserControl
         Column("Approved", nameof(InventoryItem.Approved), new DataGridLength(100));
         table.Columns.Add(new DataGridTemplateColumn
         {
-            Header = "Actions", MinWidth = 105, CellTemplate = new FuncDataTemplate<InventoryItem>((item, _) =>
+            Header = "Actions", CanUserSort = false, MinWidth = 105, CellTemplate = new FuncDataTemplate<InventoryItem>((item, _) =>
             {
                 if (item is null) return null;
                 if (item.PipelineStatus != "Needs attention")
@@ -366,7 +366,14 @@ public sealed partial class BoardView : UserControl
 
     private void Column(string title, string property, DataGridLength width) => table.Columns.Add(new DataGridTextColumn
     {
-        Header = title, Binding = new Binding(property), Width = width
+        Header = title, Binding = new Binding(property), Width = width,
+        SortMemberPath = property switch
+        {
+            nameof(InventoryItem.Length) => nameof(InventoryItem.NumericLength),
+            nameof(InventoryItem.Filed) => nameof(InventoryItem.FiledSortDate),
+            nameof(InventoryItem.Approved) => nameof(InventoryItem.ApprovedSortDate),
+            _ => property
+        }
     });
 
     private InventoryItem[] SelectedItems() => model.Snapshot.Items

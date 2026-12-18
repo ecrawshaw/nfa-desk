@@ -4,6 +4,7 @@ import SwiftUI
 struct BoardView: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
+    @State private var sortOrder: [KeyPathComparator<InventoryItem>] = []
     @State private var tableMode = false
     @State private var selection: Set<String> = []
     @State private var presentedItem: InventoryItem?
@@ -205,16 +206,16 @@ struct BoardView: View {
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(selection.contains(item.id) ? Color.accentColor : Color.primary.opacity(0.1)))
     }
     private var inventoryTable: some View {
-        Table(visibleItems, selection: $selection) {
-            TableColumn("Serial") { item in
+        Table(visibleItems.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Serial", value: \.serial) { item in
                 Button(item.serial) { presentedItem = item }.buttonStyle(.plain).font(.system(.body, design: .monospaced))
             }.width(min: 100, ideal: 140)
-            TableColumn("Model") { Text($0.displayModel) }
+            TableColumn("Model", value: \.displayModel)
             TableColumn("Caliber", value: \.caliber).width(65)
-            TableColumn("OAL", value: \.length).width(65)
-            TableColumn("Status") { Text($0.pipelineStatus) }
-            TableColumn("Filed", value: \.filed)
-            TableColumn("Approved", value: \.approved)
+            TableColumn("OAL", value: \.sortableLength) { Text($0.length) }.width(65)
+            TableColumn("Status", value: \.pipelineStatus)
+            TableColumn("Filed", value: \.filedSortDate) { Text($0.filed) }
+            TableColumn("Approved", value: \.approvedSortDate) { Text($0.approved) }
             TableColumn("Actions") { item in
                 if item.pipelineStatus == "Approved" { Button("Record build") { presentedItem = item } }
                 else if item.pipelineStatus == "Needs attention" { attentionAction(item) }

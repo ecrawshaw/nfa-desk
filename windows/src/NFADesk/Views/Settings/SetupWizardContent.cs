@@ -122,6 +122,8 @@ public sealed partial class SetupWizardView
         SetupStep.You => "Your details, just as they appear on your documents.",
         SetupStep.OtherPeople => "Include every other responsible person in your trust.",
         SetupStep.Documents => "Choose the files once. The helper checks them locally.",
+        SetupStep.Eligibility when form.IsTrust && form.People.Count > 1 =>
+            $"Person {PersonIndex + 1} of {form.People.Count} · {PersonName(PersonIndex)}. Review the questions for each person.",
         SetupStep.Eligibility => "Read every question and choose Yes or No.",
         SetupStep.Cleo => "Review your notification recipient. Nothing is sent here.",
         SetupStep.Options => "Choose your backup and update preferences.",
@@ -354,6 +356,20 @@ public sealed partial class SetupWizardView
         cleoCopies.AddFeedback(panel, index + 1);
     }
 
+    private int? NextUnansweredPerson()
+    {
+        if (Step != SetupStep.Eligibility || !form.IsTrust || form.People.Count < 2 || form.EligibilityYes) return null;
+        bool NeedsAnswers(int index) => form.Options.Questions.Any(question =>
+            form.Answer($"responsible_persons.{index}.answers", question.Id).Length == 0);
+        if (NeedsAnswers(PersonIndex)) return null;
+        for (var offset = 1; offset < form.People.Count; offset++)
+        {
+            var index = (PersonIndex + offset) % form.People.Count;
+            if (NeedsAnswers(index)) return index;
+        }
+        return null;
+    }
+
     private Control Eligibility()
     {
         var panel = Stack();
@@ -363,10 +379,13 @@ public sealed partial class SetupWizardView
         var warning = ViewParts.Notice(InfoBarSeverity.Informational);
         updateEligibility = () =>
         {
+            var next = NextUnansweredPerson();
+            if (advance != null) advance.Content = next is int person ? $"Next person: {PersonName(person)}" : "Continue";
             warning.Severity = form.EligibilityYes ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
             ViewParts.ShowNotice(warning, form.EligibilityYes
                 ? "Stop here. This helper only files when every answer is No. Review the full question in eForms."
-                : "Every question needs an answer. The helper only files when every answer is No.");
+                : next is int index ? $"Review the eligibility questions for {PersonName(index)} next."
+                : form.EligibilityComplete ? "Eligibility review complete." : "Answer each question for the selected person.");
         };
         var path = form.IsTrust ? $"responsible_persons.{PersonIndex}.answers" : "individual.answers";
         foreach (var question in form.Options.Questions) questions.Children.Add(Question(form, path, question, updateEligibility));

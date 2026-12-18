@@ -36,7 +36,7 @@
       <ScrollViewer Name="Lanes" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" />
       <Border Name="TableCard" Classes="card" VerticalAlignment="Top" MinHeight="120" Padding="0" ClipToBounds="True" IsVisible="False">
         <DataGrid Name="InventoryTable" IsVisible="False" AutoGenerateColumns="False" IsReadOnly="True"
-                  SelectionMode="Extended" GridLinesVisibility="Horizontal" />
+                  CanUserSortColumns="True" SelectionMode="Extended" GridLinesVisibility="Horizontal" />
       </Border>
       <TextBlock Name="EmptyTable" Padding="12" IsVisible="False" TextAlignment="Center"
                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,44,0,0"

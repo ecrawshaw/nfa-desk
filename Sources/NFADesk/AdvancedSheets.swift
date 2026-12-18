@@ -101,7 +101,7 @@ struct AdvancedSheet: View {
             Text("Stamps the 5320.23 (every responsible person's, and the CLEO copies) with another signature date.").foregroundStyle(.secondary)
             serialPicker
             HStack {
-                TextField("MM/DD/YYYY", text: $date).textFieldStyle(.roundedBorder).frame(width: 140)
+                TextField("MM/DD/YYYY", text: $date).textFieldStyle(DeskTextFieldStyle()).frame(width: 140)
                 Button(busy ? "Working…" : "Regenerate") {
                     run {
                         let r = try await model.engine("redate", ["serial": serial, "date": date], as: Redated.self)

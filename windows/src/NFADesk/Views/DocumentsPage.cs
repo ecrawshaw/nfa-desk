@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Automation;
+using NFADesk.Core;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using FluentAvalonia.UI.Controls;
@@ -47,13 +49,43 @@ internal static class DocumentLibrary
         foreach (var group in groups)
         {
             var files = catalog.Files.Where(file => file.Group == group).ToArray();
+            var columns = new List<DataGridColumn> { Column<DocumentCatalog.Document>("Document", FileLabel) };
+            if (group == "CLEO packets")
+            {
+                columns.Add(Column<DocumentCatalog.Document>("Serial number", file =>
+                {
+                    var serials = file.Serials is { Length: > 0 } ? string.Join(", ", file.Serials) : "Unknown";
+                    var label = ViewParts.Text(serials);
+                    ToolTip.SetTip(label, serials);
+                    return label;
+                }, 144));
+                columns.Add(Column<DocumentCatalog.Document>("Mailed", file => Mailed(model, file), 72));
+            }
+            columns.Add(Column<DocumentCatalog.Document>("Modified", file => ViewParts.Caption(
+                DateTimeOffset.UnixEpoch.AddSeconds(file.Modified).ToLocalTime().ToString("MMM d, yyyy")), 108));
+            columns.Add(Column<DocumentCatalog.Document>("Actions", file => Actions(model, file), 352));
             yield return SectionCard(Heading(group, files.Length), files.Length == 0
-                ? Empty($"No {group.ToLowerInvariant()} saved yet.")
-                : Table(files, Column<DocumentCatalog.Document>("Document", FileLabel),
-                    Column<DocumentCatalog.Document>("Modified", file => ViewParts.Caption(
-                        DateTimeOffset.UnixEpoch.AddSeconds(file.Modified).ToLocalTime().ToString("MMM d, yyyy")), 108),
-                    Column<DocumentCatalog.Document>("Actions", file => Actions(model, file), 352)));
+                ? Empty($"No {group.ToLowerInvariant()} saved yet.") : Table(files, columns.ToArray()));
         }
+    }
+
+    private static Control Mailed(MainViewModel model, DocumentCatalog.Document file)
+    {
+        var check = new CheckBox { IsChecked = file.Mailed, IsEnabled = file.Key != null };
+        AutomationProperties.SetName(check, $"Mailed: {file.Name}");
+        check.Click += async (_, _) =>
+        {
+            check.IsEnabled = false;
+            var mailed = check.IsChecked == true;
+            try
+            {
+                await model.EngineAsync<Ignored>("packet_mailed", new { file.Relative, file.Key, mailed });
+                file.Mailed = mailed;
+            }
+            catch (Exception ex) { check.IsChecked = file.Mailed; model.Error = ex.Message; }
+            finally { check.IsEnabled = true; }
+        };
+        return check;
     }
 
     private static Control FileLabel(DocumentCatalog.Document file)

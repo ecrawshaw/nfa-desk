@@ -181,7 +181,7 @@ struct JobQuestionView: View {
                         }
                     default:
                         HStack {
-                            TextField("Answer", text: $answer).textFieldStyle(.roundedBorder)
+                            TextField("Answer", text: $answer).textFieldStyle(DeskTextFieldStyle())
                             Button("Send") { job.answer(id, answer); answer = "" }
                         }
                     }

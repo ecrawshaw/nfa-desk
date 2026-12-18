@@ -186,3 +186,37 @@ def test_documents_catalog_is_read_only_and_stays_inside_out(tmp_path):
     engine.atf = SimpleNamespace(OUT=tmp_path / "missing")
     assert engine.documents({})["files"] == []
     assert not (tmp_path / "missing").exists()
+
+
+def test_packet_serials_and_persistent_mailing_status(root):
+    import pymupdf
+
+    folder = root / "out" / "cleo"
+    folder.mkdir()
+    first = folder / "CLEO packet 2026-11-29 1200.pdf"
+    second = first.with_suffix(".recipient.pdf")
+    with pymupdf.open() as packet:
+        packet.new_page().insert_text((40, 80), "This is notification that 2 applications to make")
+        for serial in ("T101", "T103"):
+            with pymupdf.open() as source:
+                source.new_page().insert_text((40, 80), serial)
+                source.save(folder / f"Form1_{serial}.cleo.pdf")
+                packet.insert_pdf(source)
+        packet.save(first)
+    shutil.copy(first, second)
+
+    def packets():
+        files = call(root, "documents")["result"]["files"]
+        return {file["name"]: file for file in files if file["group"] == "CLEO packets"}
+
+    original = packets()[first.name]
+    assert original["serials"] == ["T101", "T103"]
+    for value in (True, False, True):
+        assert call(root, "packet_mailed", {**original, "mailed": value})["ok"]
+        result = packets()
+        assert result[first.name]["mailed"] == value
+        assert not result[second.name]["mailed"]
+    with first.open("ab") as stream:
+        stream.write(b"\n")
+    assert not packets()[first.name]["mailed"]
+    assert not call(root, "packet_mailed", {**original, "mailed": True})["ok"]

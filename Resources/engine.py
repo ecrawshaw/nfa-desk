@@ -9,6 +9,8 @@ checks as the menu's flows run first. After a write, run_backups() runs as it do
 Nothing here files, opens a browser or reads eForms: those stay in the guided workflows.
 Keep it Python 3.9-compatible like the rest of the project.
 """
+import csv
+import hashlib
 import json
 import os
 import re
@@ -183,6 +185,88 @@ def overview(_):
             "server": bool(atf.server_settings())}
 
 
+def _packet_key(path):
+    digest = hashlib.sha256(path.relative_to(atf.OUT.resolve()).as_posix().encode() + b"\0")
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _mail_marker(key):
+    return atf.OUT.parent / "data" / "mailed-packets" / key
+
+
+def packet_mailed(p):
+    root = atf.OUT.resolve()
+    path = (root / p["relative"]).resolve()
+    if (not path.is_relative_to(root) or not path.name.startswith("CLEO packet ")
+            or path.suffix.lower() != ".pdf" or not isinstance(p["mailed"], bool)):
+        raise ValueError("Choose a CLEO packet.")
+    key = _packet_key(path)
+    if key != p["key"]:
+        raise ValueError("The packet has changed. Refresh the list before marking it.")
+    marker = _mail_marker(key)
+    if p["mailed"]:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    else:
+        marker.unlink(missing_ok=True)
+    return {"mailed": p["mailed"]}
+
+
+def _page_signature(page):
+    # The CLEO copies can have identical blank form streams and different filled widgets or images.
+    return (page.get_text(), tuple(image["digest"] for image in page.get_image_info(hashes=True)),
+            tuple((widget.field_name, str(widget.field_value)) for widget in page.widgets()))
+
+
+def _packet_serials(folder, packets):
+    import pymupdf
+    from collections import defaultdict
+
+    pages = defaultdict(set)
+    log = defaultdict(set)
+    log_path = folder / "packets.csv"
+    if log_path.is_file() and not log_path.is_symlink():
+        with log_path.open(encoding="utf-8-sig", newline="") as stream:
+            for row in csv.DictReader(stream):
+                if row.get("packet") and row.get("serial"):
+                    log[row["packet"]].add(row["serial"])
+
+    for source in folder.glob("*.cleo.pdf"):
+        match = re.fullmatch(r"(?:Form1|5320\.23)_([^.]+)(?:\..+)?\.cleo\.pdf", source.name)
+        if not match or source.is_symlink():
+            continue
+        try:
+            with pymupdf.open(source) as doc:
+                pages[_page_signature(doc[0])].add(match[1])
+        except (RuntimeError, ValueError, IndexError):
+            continue
+
+    for packet in packets:
+        try:
+            with pymupdf.open(packet["path"]) as doc:
+                cover = re.search(r"notification that (\d+) applications? to", doc[0].get_text(), re.I)
+                if not cover:
+                    continue
+                count = int(cover[1])
+                matches = [pages[sig] for page in list(doc)[1:]
+                           if (sig := _page_signature(page)) in pages]
+                certain = {next(iter(values)) for values in matches if len(values) == 1}
+                # Recipient packets share the batch log but may contain only a subset of its serials.
+                batch = packet["name"].split(".", 1)[0] + ".pdf"
+                logged = log[batch]
+                if len(certain) != count and len(logged) == count and certain <= logged:
+                    if matches and all(values & logged for values in matches) and all(
+                            any(serial in values for values in matches) for serial in logged):
+                        certain = logged
+                if len(certain) == count:
+                    packet["serials"] = sorted(certain)
+        except (RuntimeError, ValueError, IndexError):
+            continue
+
+
 def documents(_):
     """Read-only catalog of generated workspace documents; never follows links outside out/."""
     folder = atf.OUT.resolve()
@@ -209,6 +293,15 @@ def documents(_):
                 group = "Other documents"
             files.append({"path": str(resolved), "name": path.name, "relative": str(relative),
                           "group": group, "modified": path.stat().st_mtime})
+    packet_dirs = {}
+    for file in files:
+        if file["group"] == "CLEO packets":
+            path = Path(file["path"])
+            key = _packet_key(path)
+            file.update(key=key, mailed=_mail_marker(key).is_file(), serials=[])
+            packet_dirs.setdefault(path.parent, []).append(file)
+    for directory, packets in packet_dirs.items():
+        _packet_serials(directory, packets)
     return {"folder": str(folder), "files": files}
 
 
@@ -783,7 +876,7 @@ def update_apply(_):
 
 
 METHODS = {f.__name__: f for f in (template_form, template_check, template_build, update_info, update_apply, cleo_copies, cleo_copy_set, cleo_copy_remove, add_defaults, add_preview, add, edit, remove, set_built, clear_built, check_setup,
-                                   overview, documents, export, presets, preset_preview, preset_add, resolve, file_plan,
+                                   overview, documents, packet_mailed, export, presets, preset_preview, preset_add, resolve, file_plan,
                                    settings_get, settings_read_template, settings_validate, settings_save, nfa_preview, nfa_add,
                                    refile_candidates, redate, preview, backup_now)}
 

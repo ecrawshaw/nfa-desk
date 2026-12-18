@@ -35,6 +35,10 @@
   <Style Selector="ui|InfoBar">
     <Setter Property="IsVisible" Value="{Binding IsOpen, RelativeSource={RelativeSource Self}}" />
   </Style>
+  <Style Selector="TextBox">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+  </Style>
   <Style Selector="Window">
     <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorSecondaryBrush}" />
   </Style>

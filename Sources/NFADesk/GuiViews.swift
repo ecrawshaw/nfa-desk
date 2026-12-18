@@ -276,7 +276,7 @@ struct TextPrompt: View {
                         TextField(placeholder, text: $text)
                     }
                 }
-                .textFieldStyle(.roundedBorder).font(prompt.kind == .path ? .system(.body, design: .monospaced) : .body)
+                .textFieldStyle(DeskTextFieldStyle()).font(prompt.kind == .path ? .system(.body, design: .monospaced) : .body)
                 .focused($focused).onSubmit(submit)
                 if prompt.kind == .path {
                     Button("Choose…", action: choose)

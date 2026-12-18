@@ -59,7 +59,7 @@ struct AddItemSheet: View {
                         Text("Overall length").foregroundStyle(.secondary)
                         HStack { TextField("inches", text: $length).frame(width: 90); Text("in").foregroundStyle(.secondary) }
                     }
-                }.textFieldStyle(.roundedBorder)
+                }.textFieldStyle(DeskTextFieldStyle())
 
                 VStack(alignment: .leading, spacing: 8) {
                     if let preview, !preview.serials.isEmpty {
@@ -240,7 +240,7 @@ struct ItemActions: View {
     private func field(_ label: String, _ text: Binding<String>, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            TextField(label, text: text).textFieldStyle(.roundedBorder).labelsHidden()
+            TextField(label, text: text).textFieldStyle(DeskTextFieldStyle()).labelsHidden()
                 .font(mono ? .system(.body, design: .monospaced) : .body)
         }
     }

@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+struct DeskTextFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration.textFieldStyle(.roundedBorder)
+            .overlay {
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(Color.primary.opacity(0.22), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     weak var model: AppModel?
@@ -45,6 +56,7 @@ struct NFADeskApp: App {
     var body: some Scene {
         Window("NFA Desk", id: "main") {
             RootView()
+                .textFieldStyle(DeskTextFieldStyle())
                 .environmentObject(model)
                 .frame(minWidth: 1060, minHeight: 700)
                 .onAppear { delegate.model = model; model.refresh() }

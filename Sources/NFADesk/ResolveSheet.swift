@@ -21,7 +21,7 @@ struct ResolveSheet: View {
                             HStack {
                                 TextField("Application number (digits only)", text: Binding(get: { numbers[item.serial] ?? "" }, set: {
                                     numbers[item.serial] = $0.filter { $0 >= "0" && $0 <= "9" }
-                                })).textFieldStyle(.roundedBorder)
+                                })).textFieldStyle(DeskTextFieldStyle())
                                 Button("It was filed") { resolve(item.serial, filed: true) }
                                     .disabled((numbers[item.serial] ?? "").isEmpty)
                             }

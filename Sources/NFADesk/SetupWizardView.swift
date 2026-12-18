@@ -49,6 +49,15 @@ struct SetupWizardView: View {
     private var eligibilityPaths: [String] {
         form.isTrust ? people.indices.map { "responsible_persons.\($0).answers" } : ["individual.answers"]
     }
+    private var nextUnansweredPerson: Int? {
+        guard step == .eligibility, form.isTrust, people.count > 1, !eligibilityYes,
+              !form.options.questions.isEmpty else { return nil }
+        func needsAnswers(_ index: Int) -> Bool {
+            form.options.questions.contains { answer(eligibilityPaths[index], $0.id).isEmpty }
+        }
+        guard !needsAnswers(personIndex) else { return nil }
+        return (1..<people.count).map { (personIndex + $0) % people.count }.first(where: needsAnswers)
+    }
     private var eligibilityComplete: Bool {
         !form.options.questions.isEmpty && eligibilityPaths.allSatisfy { path in
             form.options.questions.allSatisfy { answer(path, $0.id) == "No" }
@@ -167,7 +176,9 @@ struct SetupWizardView: View {
         case .you: "Your details, just as they appear on your documents."
         case .otherPeople: "Include every other responsible person in your trust."
         case .documents: "Choose the files once. The helper checks them locally."
-        case .eligibility: "Read every question and choose Yes or No."
+        case .eligibility: form.isTrust && people.count > 1
+            ? "Person \(personIndex + 1) of \(people.count) · \(personName(personIndex)). Review the questions for each person."
+            : "Read every question and choose Yes or No."
         case .cleo: "Review your notification recipient. Nothing is sent here."
         case .options: "Choose your backup and update preferences."
         case .check: "A final check before your first practice run."
@@ -394,9 +405,15 @@ struct SetupWizardView: View {
             SwiftUI.Section {
                 if eligibilityYes {
                     Label("Stop here. This helper only files when every answer is No. Review the full question in eForms.", systemImage: "hand.raised.fill").foregroundStyle(.red)
-                } else { Text("Every question needs an answer. The helper only files when every answer is No.").foregroundStyle(.secondary) }
+                } else if let next = nextUnansweredPerson {
+                    Text("Review the eligibility questions for \(personName(next)) next.")
+                } else if eligibilityComplete {
+                    Label("Eligibility review complete", systemImage: "checkmark.circle")
+                } else {
+                    Text("Answer each question for the selected person.").foregroundStyle(.secondary)
+                }
             }
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).id(personIndex)
     }
 
     private var checkContent: some View {
@@ -466,7 +483,15 @@ struct SetupWizardView: View {
             }
             Spacer()
             if locked { ProgressView().controlSize(.small) }
-            Button(step == .practice ? "Go to your inventory" : "Continue") { Task { await advance() } }
+            Button(nextUnansweredPerson.map { "Next person: " + personName($0) } ?? (step == .practice ? "Go to your inventory" : "Continue")) {
+                if let next = nextUnansweredPerson {
+                    selectedPerson = next
+                    localError = nil
+                    attempted.remove(.eligibility)
+                } else {
+                    Task { await advance() }
+                }
+            }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 .disabled(locked || (step.rawValue >= 3 && !form.loaded) || (step == .helper && model.workspace == nil) || (step == .install && (!model.ready || model.setupInstaller.exitCode.map { $0 != 0 } == true)))
         }
@@ -568,7 +593,7 @@ struct SetupWizardView: View {
             if step == .documents && form.validation.documents.contains(where: { $0.level != "ok" && $0.level != "warn" }) {
                 localError = "Resolve the document problems before continuing."; working = false; return
             }
-            if step == .eligibility && !eligibilityComplete { localError = "Answer every question No before continuing. A Yes answer stops the helper."; working = false; return }
+            if step == .eligibility && !eligibilityComplete { localError = eligibilityYes ? "A Yes answer stops the helper." : "Answer each remaining question before continuing."; working = false; return }
             if valid && (form.exists || form.accepted) { await form.save(model); if !form.saved { working = false; return } }
             working = false
         }

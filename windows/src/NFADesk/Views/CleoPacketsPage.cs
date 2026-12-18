@@ -79,7 +79,7 @@ public sealed class CleoPacketsPage : UserControl
         applications.Children.Add(Heading("Filed applications", filed.Length));
         if (filed.Length == 0) applications.Children.Add(Empty("No filed applications are ready for packets."));
         else applications.Children.AddRange([selectAll,
-            Table(filed, Column<InventoryItem>("Select", SelectItem, 84), ItemColumn(),
+            Table(filed, Column<InventoryItem>("Select", SelectItem, 84), ItemText("Serial number", item => item.Serial),
                 ItemText("Filed", item => DateText(item.Filed), 130), ItemText("Application", item => item.Application)), count]);
         UpdateSelection();
     }

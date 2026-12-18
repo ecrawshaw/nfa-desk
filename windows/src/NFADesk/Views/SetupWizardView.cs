@@ -345,6 +345,14 @@ public sealed partial class SetupWizardView : UserControl
     private async Task AdvanceAsync()
     {
         if (!CanAdvance()) return;
+        if (NextUnansweredPerson() is int nextPerson)
+        {
+            selectedPerson = nextPerson;
+            localError = null;
+            scroll.Offset = default;
+            Render();
+            return;
+        }
         var step = Step;
         localError = null;
         CancelValidation();

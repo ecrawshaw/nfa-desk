@@ -26,19 +26,19 @@ public sealed record InventoryItem(string Id, string Serial, string Kind, string
         _ => "Needs attention"
     };
 
-    public string DisplayModel => !string.IsNullOrEmpty(Model) ? Model : Design.Length > 0 ? Design : Capitalized(Kind);
-    public int? FilingAge
+    public string DisplayModel => string.IsNullOrWhiteSpace(Model) ? "N/A" : Model.Trim();
+    public double? NumericLength => double.TryParse(Length, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+    private static DateTime? ParseDate(string value)
     {
-        get
-        {
-            if (DateTimeOffset.TryParseExact(Filed, ["yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK"],
-                    CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp))
-                return Math.Max(0, (DateTime.Today - timestamp.LocalDateTime.Date).Days);
-            return DateTime.TryParseExact(Filed, ["yyyy-MM-dd", "MM/dd/yyyy", "MMM d, yyyy", "yyyy-MM-dd HH:mm:ss"],
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-                ? Math.Max(0, (DateTime.Today - date.Date).Days) : null;
-        }
+        if (DateTimeOffset.TryParseExact(value, ["yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK"],
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp))
+            return timestamp.LocalDateTime;
+        return DateTime.TryParseExact(value, ["yyyy-MM-dd", "MM/dd/yyyy", "MMM d, yyyy", "yyyy-MM-dd HH:mm:ss"],
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
     }
+    public DateTime? FiledSortDate => ParseDate(Filed);
+    public DateTime? ApprovedSortDate => ParseDate(Approved);
+    public int? FilingAge => FiledSortDate is DateTime date ? Math.Max(0, (DateTime.Today - date.Date).Days) : null;
 
     private static string Capitalized(string value) => Regex.Replace(value.ToLowerInvariant(),
         @"\b\p{L}", match => match.Value.ToUpperInvariant());

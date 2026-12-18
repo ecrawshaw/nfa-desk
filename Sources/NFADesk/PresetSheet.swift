@@ -113,7 +113,7 @@ struct PresetSheet: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("First serial number").font(.caption.weight(.medium))
-                    TextField("First serial number", text: Binding(get: { serial }, set: { hasInteracted = true; serial = $0 })).textFieldStyle(.roundedBorder)
+                    TextField("First serial number", text: Binding(get: { serial }, set: { hasInteracted = true; serial = $0 })).textFieldStyle(DeskTextFieldStyle())
                 }.frame(width: 250)
             }
             VStack(spacing: 0) {

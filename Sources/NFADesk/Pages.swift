@@ -242,7 +242,7 @@ struct CleoPacketsPage: View {
                                 set: { if $0 { picked.insert(item.serial) } else { picked.remove(item.serial) } }
                             )).labelsHidden().toggleStyle(.checkbox)
                         }.width(45)
-                        TableColumn("Item") { item in itemLabel(item) }
+                        TableColumn("Serial number", value: \.serial)
                         TableColumn("Filed") { item in Text(dateText(item.filed)) }
                         TableColumn("Application", value: \.application)
                     }.frame(height: tableHeight(filed.count))
@@ -348,10 +348,13 @@ private struct DocumentCatalog: Decodable {
         let relative: String
         let group: String
         let modified: Double
+        let key: String?
+        let serials: [String]?
+        var mailed: Bool?
         var id: String { path }
     }
     let folder: String
-    let files: [Document]
+    var files: [Document]
 }
 
 private struct DocumentLibraryContent: View {
@@ -360,6 +363,7 @@ private struct DocumentLibraryContent: View {
     @State private var catalog: DocumentCatalog?
     @State private var error: String?
     @State private var loading = false
+    @State private var saving: Set<String> = []
     @State private var quickLook: URL?
     private var groups: [String] { group.map { [$0] } ?? ["Approved PDFs", "5320.23 copies", "CLEO packets", "Exports", "Other documents"] }
 
@@ -378,28 +382,31 @@ private struct DocumentLibraryContent: View {
                     LibraryHeading(title: title, count: files.count)
                     if files.isEmpty { empty("No \(title.lowercased()) saved yet.") }
                     if !files.isEmpty {
-                        Table(files) {
-                            TableColumn("Document") { file in
-                                HStack(spacing: 10) {
-                                    Image(systemName: "doc.richtext").foregroundStyle(.secondary)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(file.name).fontWeight(.medium).textSelection(.enabled)
-                                        Text(file.relative).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            TableColumn("Modified") { file in
-                                Text(Date(timeIntervalSince1970: file.modified), format: .dateTime.month(.abbreviated).day().year())
-                                    .foregroundStyle(.secondary)
-                            }.width(110)
-                            TableColumn("Actions") { file in
-                                HStack {
-                                    Button("Quick Look", systemImage: "eye") { quickLook = URL(fileURLWithPath: file.path) }
-                                    Button("Open") { openDocument(file.path, workspace: model.workspace) }
-                                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)]) }
-                                }
-                            }.width(min: 280, ideal: 310)
-                        }.frame(height: tableHeight(files.count))
+                        if title == "CLEO packets" {
+                            Table(files) {
+                                TableColumn("Document") { documentLabel($0) }
+                                TableColumn("Serial number") { file in
+                                    let serials = file.serials?.joined(separator: ", ") ?? ""
+                                    Text(serials.isEmpty ? "Unknown" : serials)
+                                        .help(serials).textSelection(.enabled)
+                                }.width(min: 95, ideal: 145)
+                                TableColumn("Mailed") { file in
+                                    Toggle("Mailed: \(file.name)", isOn: Binding(
+                                        get: { file.mailed == true },
+                                        set: { value in Task { await mark(file, mailed: value) } }
+                                    )).toggleStyle(.checkbox).labelsHidden()
+                                        .disabled(saving.contains(file.path) || file.key == nil)
+                                }.width(55)
+                                TableColumn("Modified") { modifiedLabel($0) }.width(85)
+                                TableColumn("Actions") { actions($0) }.width(min: 250, ideal: 280)
+                            }.frame(height: tableHeight(files.count))
+                        } else {
+                            Table(files) {
+                                TableColumn("Document") { documentLabel($0) }
+                                TableColumn("Modified") { modifiedLabel($0) }.width(110)
+                                TableColumn("Actions") { actions($0) }.width(min: 280, ideal: 310)
+                            }.frame(height: tableHeight(files.count))
+                        }
                     }
 
                 }
@@ -409,6 +416,41 @@ private struct DocumentLibraryContent: View {
         .task(id: model.workspace) { await load() }
         .onChange(of: model.running) { _, running in if !running { Task { await load() } } }
         .onChange(of: model.activeRun == nil) { _, ended in if ended { Task { await load() } } }
+    }
+
+    private func modifiedLabel(_ file: DocumentCatalog.Document) -> some View {
+        Text(Date(timeIntervalSince1970: file.modified), format: .dateTime.month(.abbreviated).day().year())
+            .foregroundStyle(.secondary)
+    }
+
+    private func documentLabel(_ file: DocumentCatalog.Document) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "doc.richtext").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(file.name).fontWeight(.medium).textSelection(.enabled)
+                Text(file.relative).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func actions(_ file: DocumentCatalog.Document) -> some View {
+        HStack {
+            Button("Quick Look", systemImage: "eye") { quickLook = URL(fileURLWithPath: file.path) }
+            Button("Open") { openDocument(file.path, workspace: model.workspace) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file.path)]) }
+        }
+    }
+
+    private func mark(_ file: DocumentCatalog.Document, mailed: Bool) async {
+        guard let key = file.key, saving.insert(file.path).inserted else { return }
+        defer { saving.remove(file.path) }
+        do {
+            _ = try await model.engine("packet_mailed", ["relative": file.relative, "key": key, "mailed": mailed], as: Ignored.self)
+            if let index = catalog?.files.firstIndex(where: { $0.path == file.path && $0.key == key }) {
+                catalog?.files[index].mailed = mailed
+            }
+            error = nil
+        } catch { self.error = error.localizedDescription }
     }
 
     private func load() async {

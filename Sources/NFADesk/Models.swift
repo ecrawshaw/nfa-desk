@@ -81,19 +81,26 @@ extension InventoryItem {
         default: "Needs attention"
         }
     }
-    var displayModel: String { !model.isEmpty ? model : (!design.isEmpty ? design : kind.capitalized) }
+    var displayModel: String {
+        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "N/A" : name
+    }
+    var sortableLength: Double { Double(length.trimmingCharacters(in: .whitespaces)) ?? -.infinity }
+    private func parseDate(_ value: String) -> Date? {
+        guard !value.isEmpty else { return nil }
+        if let date = ISO8601DateFormatter().date(from: value) { return date }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["yyyy-MM-dd", "MM/dd/yyyy", "MMM d, yyyy", "yyyy-MM-dd HH:mm:ss"] {
+            parser.dateFormat = format
+            if let date = parser.date(from: value) { return date }
+        }
+        return nil
+    }
+    var filedSortDate: Date { parseDate(filed) ?? .distantPast }
+    var approvedSortDate: Date { parseDate(approved) ?? .distantPast }
     var filingAge: Int? {
-        let iso = ISO8601DateFormatter()
-        let date = iso.date(from: filed) ?? {
-            let parser = DateFormatter()
-            parser.locale = Locale(identifier: "en_US_POSIX")
-            for format in ["yyyy-MM-dd", "MM/dd/yyyy", "MMM d, yyyy", "yyyy-MM-dd HH:mm:ss"] {
-                parser.dateFormat = format
-                if let date = parser.date(from: filed) { return date }
-            }
-            return nil
-        }()
-        return date.map { max(0, Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: $0), to: Date()).day ?? 0) }
+        parseDate(filed).map { max(0, Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: $0), to: Date()).day ?? 0) }
     }
 }
 

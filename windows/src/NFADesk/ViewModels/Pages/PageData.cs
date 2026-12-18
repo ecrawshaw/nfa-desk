@@ -5,7 +5,11 @@ namespace NFADesk.ViewModels.Pages;
 
 public sealed record DocumentCatalog(string Folder, DocumentCatalog.Document[] Files)
 {
-    public sealed record Document(string Path, string Name, string Relative, string Group, double Modified);
+    public sealed record Document(string Path, string Name, string Relative, string Group, double Modified,
+        string? Key = null, string[]? Serials = null)
+    {
+        public bool Mailed { get; set; }
+    }
 }
 
 public sealed record LibraryPresetCatalog(LibraryPresetCatalog.Preset[] Presets, string[] Problems)
