@@ -220,3 +220,50 @@ def test_packet_serials_and_persistent_mailing_status(root):
         stream.write(b"\n")
     assert not packets()[first.name]["mailed"]
     assert not call(root, "packet_mailed", {**original, "mailed": True})["ok"]
+
+
+def test_preset_save_makes_your_own_preset_and_delete_removes_it(root):
+    draft = {"name": "Test Can", "designer": "Someone", "variants": [
+        {"label": "9mm, 1/2x28", "model": "test can 9", "overall_length": "6.5",
+         "calibers": [{"value": "9", "label": "9mm Luger"}, {"value": "", "label": ""}]},
+        {"label": "", "model": "", "overall_length": "", "calibers": []}]}
+    got = call(root, "preset_save", {"preset": draft})["result"]
+    assert got == {"saved": True, "id": "test-can", "problems": []}
+    saved = (root / "data" / "presets" / "test-can.yaml").read_text(encoding="utf-8")
+    assert "TEST CAN 9" in saved and "designer: Someone" in saved
+    mine = next(p for p in call(root, "presets")["result"]["presets"] if p["id"] == "test-can")
+    assert mine["origin"] == "yours" and not mine["shared"] and len(mine["variants"]) == 1
+    assert mine["variants"][0]["calibers"] == [{"value": "9", "label": "9mm Luger"}]
+
+    again = call(root, "preset_save", {"preset": draft})["result"]
+    assert not again["saved"] and "already a preset called Test Can" in again["problems"][0]
+
+    renamed = dict(draft, name="Test Can Mk2")
+    assert call(root, "preset_save", {"preset": renamed, "replaces": "test-can"})["result"]["id"] == "test-can"
+    assert len(list((root / "data" / "presets").glob("*.yaml"))) == 1
+
+    assert call(root, "preset_delete", {"id": "test-can"})["result"] == {"deleted": "test-can", "shared": False}
+    assert not (root / "data" / "presets" / "test-can.yaml").exists()
+    assert call(root, "preset_delete", {"id": "ex1"})["error"] == "Only your own presets can be deleted"
+
+
+def test_preset_save_checks_and_writes_nothing_on_a_problem(root):
+    bad = {"name": "Bad", "variants": [{"label": "x", "model": "", "overall_length": "six", "calibers": []}]}
+    got = call(root, "preset_save", {"preset": bad})["result"]
+    assert not got["saved"]
+    assert any(x.startswith("Model 1: model is missing") for x in got["problems"])
+    assert any("overall_length" in x for x in got["problems"])
+    assert call(root, "preset_save", {"preset": {"name": "", "variants": []}})["result"]["problems"] == [
+        "Name: give the preset a name", "Add at least one model"]
+    assert not (root / "data" / "presets").exists()
+
+
+def test_editing_a_shared_preset_saves_your_copy_that_replaces_it(root):
+    ex1 = next(p for p in call(root, "presets")["result"]["presets"] if p["id"] == "ex1")
+    edit = {"name": "EX1 (mine)", "variants": ex1["variants"][:1]}
+    assert call(root, "preset_save", {"preset": edit, "replaces": "ex1"})["result"]["saved"]
+    mine = next(p for p in call(root, "presets")["result"]["presets"] if p["id"] == "ex1")
+    assert mine["origin"] == "yours" and mine["shared"] and mine["name"] == "EX1 (mine)"
+    assert call(root, "preset_delete", {"id": "ex1"})["result"]["shared"] is True
+    back = next(p for p in call(root, "presets")["result"]["presets"] if p["id"] == "ex1")
+    assert back["origin"] == "shared"

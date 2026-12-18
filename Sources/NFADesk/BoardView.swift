@@ -74,7 +74,6 @@ struct BoardView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("YOUR WORKSPACE").font(.system(size: 9, weight: .semibold)).tracking(1.4).foregroundStyle(.secondary)
                 Text("The pipeline").font(.system(size: 28, weight: .semibold))
-                Text("From first serial to finished build. Everything in its place.").font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
             Button { model.exportInventory() } label: { Label("Export", systemImage: "square.and.arrow.down") }

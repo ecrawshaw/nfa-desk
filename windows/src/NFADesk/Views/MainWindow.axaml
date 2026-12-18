@@ -52,7 +52,6 @@
                 MaxWidth="1080" Margin="24,16,24,0" ColumnSpacing="16">
             <StackPanel Name="InventoryHeading" Spacing="4">
               <TextBlock Text="The pipeline" Classes="title" />
-              <TextBlock Text="From first serial to finished build. Everything in its place." Classes="secondary" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <ProgressBar Name="RefreshProgress" Width="32" IsIndeterminate="True" IsVisible="False" />

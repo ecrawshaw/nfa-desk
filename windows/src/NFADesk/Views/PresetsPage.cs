@@ -11,18 +11,41 @@ namespace NFADesk.Views;
 
 public sealed class PresetsPage : UserControl
 {
+    private sealed record DeletedPreset(string Deleted, bool Shared);
+
     public PresetsPage(MainViewModel model, Control? overflow = null)
     {
+        CatalogSection<LibraryPresetCatalog>? section = null;
+        section = new CatalogSection<LibraryPresetCatalog>(model, "presets", "Loading presets…", false, Render, refresh =>
+        {
+            var create = ViewParts.Button("New preset", () => _ = EditAsync(null), accent: true);
+            create.Bind(IsEnabledProperty, new Avalonia.Data.Binding(nameof(MainViewModel.CanUseWorkspace)) { Source = model });
+            return Header("Presets", "One pack. A consistent starting point for every item.", ViewParts.Row(refresh, create), overflow);
+        });
         Content = new ScrollViewer
         {
             Padding = new Thickness(0, 0, 16, 0),
-            Content = new StackPanel
-            {
-                Classes = { "page" },
-                Children = { new CatalogSection<LibraryPresetCatalog>(model, "presets", "Loading presets…", false,
-                    Render, refresh => Header("Presets", "One pack. A consistent starting point for every item.", refresh, overflow)) }
-            }
+            Content = new StackPanel { Classes = { "page" }, Children = { section } }
         };
+
+        async Task EditAsync(LibraryPresetCatalog.Preset? preset)
+        {
+            if (!model.CanUseWorkspace || TopLevel.GetTopLevel(this) is not Window owner) return;
+            var sheet = new PresetEditorSheet(model, preset, () => section!.Reload());
+            await sheet.CreateWindow(preset is null ? "New preset" : $"Edit {preset.Name}").ShowDialog(owner);
+        }
+
+        async Task DeleteAsync(LibraryPresetCatalog.Preset preset)
+        {
+            if (!model.CanUseWorkspace || TopLevel.GetTopLevel(this) is not Window owner) return;
+            var title = preset.Shared ? $"Delete your copy of {preset.Name}?" : $"Delete {preset.Name}?";
+            var message = preset.Shared ? $"The shared {preset.Id} preset that comes with NFA Desk takes its place again."
+                : "Its file in data/presets/ is removed. Items already in your queue keep their details.";
+            if (!await ViewParts.ConfirmAsync(owner, title, message, "Cancel", "Delete")) return;
+            try { await model.EngineAsync<DeletedPreset>("preset_delete", new { preset.Id }); }
+            catch (Exception ex) { await ViewParts.ConfirmAsync(owner, "Couldn't delete the preset", ex.Message, "OK"); }
+            section!.Reload();
+        }
 
         IEnumerable<Control> Render(LibraryPresetCatalog catalog)
         {
@@ -39,8 +62,19 @@ public sealed class PresetsPage : UserControl
                 }, accent: catalog.Presets.Length == 1);
                 use.Bind(IsEnabledProperty, new Avalonia.Data.Binding(nameof(MainViewModel.CanUseWorkspace)) { Source = model });
                 var content = new StackPanel { Spacing = 12 };
-                content.Children.Add(Across(ViewParts.Text(preset.Name, 19, true),
-                    ViewParts.Row(Secondary(preset.Origin == "shared" ? "Shared" : "Yours", 12), use)));
+                var edit = ViewParts.Button("Edit…", () => _ = EditAsync(preset));
+                edit.Bind(IsEnabledProperty, new Avalonia.Data.Binding(nameof(MainViewModel.CanUseWorkspace)) { Source = model });
+                var origin = Secondary(preset.Origin == "shared" ? "Shared" : preset.Shared ? "Yours (replaces shared)" : "Yours", 12);
+                origin.VerticalAlignment = VerticalAlignment.Center;
+                var actions = ViewParts.Row(origin, edit);
+                if (preset.Origin == "yours")
+                {
+                    var delete = ViewParts.Button(preset.Shared ? "Delete my copy…" : "Delete…", () => _ = DeleteAsync(preset));
+                    delete.Bind(IsEnabledProperty, new Avalonia.Data.Binding(nameof(MainViewModel.CanUseWorkspace)) { Source = model });
+                    actions.Children.Add(delete);
+                }
+                actions.Children.Add(use);
+                content.Children.Add(Across(ViewParts.Text(preset.Name, 19, true), actions));
                 foreach (var variant in preset.Variants)
                 {
                     content.Children.Add(new Separator());

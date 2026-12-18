@@ -261,11 +261,28 @@ private struct LibraryPresetCatalog: Decodable {
     struct Preset: Decodable, Identifiable {
         let id: String
         let name: String
+        let designer: String?
+        let source: String?
         let origin: String
+        let shared: Bool?
         let variants: [SubmissionPreset.Variant]
+
+        var editable: PresetEditorSheet.Existing {
+            .init(id: id, name: name, designer: designer ?? "", source: source ?? "", origin: origin, variants: variants)
+        }
     }
     let presets: [Preset]
     let problems: [String]
+}
+
+private struct EditTarget: Identifiable {
+    let id = UUID()
+    let existing: PresetEditorSheet.Existing?
+}
+
+private struct DeletedPreset: Decodable {
+    let deleted: String
+    let shared: Bool
 }
 
 struct PresetsPage: View {
@@ -273,13 +290,19 @@ struct PresetsPage: View {
     @State private var catalog: LibraryPresetCatalog?
     @State private var error: String?
     @State private var loading = false
+    @State private var editing: EditTarget?
+    @State private var deleting: LibraryPresetCatalog.Preset?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 LibraryHeader(eyebrow: "Library", title: "Presets",
                               subtitle: "One pack. A consistent starting point for every item.") {
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(loading || model.running)
+                    HStack {
+                        Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }.disabled(loading || model.running)
+                        Button("New preset", systemImage: "plus") { editing = EditTarget(existing: nil) }
+                            .buttonStyle(.borderedProminent).disabled(!model.ready || model.running)
+                    }
                 }
                 if loading { ProgressView("Loading presets…") }
                 if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
@@ -290,7 +313,16 @@ struct PresetsPage: View {
                         HStack {
                             Label(preset.name, systemImage: "square.grid.2x2").font(.title3.bold())
                             Spacer()
-                            Text(preset.origin == "shared" ? "Shared" : "Yours").font(.caption).foregroundStyle(.secondary)
+                            Text(preset.origin == "shared" ? "Shared" : preset.shared == true ? "Yours (replaces shared)" : "Yours")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Menu {
+                                Button("Edit…") { editing = EditTarget(existing: preset.editable) }
+                                if preset.origin == "yours" {
+                                    Button(preset.shared == true ? "Delete my copy…" : "Delete…", role: .destructive) { deleting = preset }
+                                }
+                            } label: { Image(systemName: "ellipsis.circle") }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                                .accessibilityLabel("More for \(preset.name)").disabled(!model.ready || model.running)
                             Button("Use preset…") {
                                 model.presetPreselect = preset.id
                                 model.showPresets = true
@@ -313,6 +345,23 @@ struct PresetsPage: View {
             }.padding(28)
         }.background(Color(nsColor: .windowBackgroundColor))
         .task(id: model.workspace) { await load() }
+        .sheet(item: $editing) { target in
+            PresetEditorSheet(existing: target.existing) { Task { await load() } }.environmentObject(model)
+        }
+        .confirmationDialog(deleting?.shared == true ? "Delete your copy of \(deleting?.name ?? "")?" : "Delete \(deleting?.name ?? "")?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            presenting: deleting) { preset in
+            Button("Delete", role: .destructive) { Task { await delete(preset) } }
+        } message: { preset in
+            Text(preset.shared == true ? "The shared \(preset.id) preset that comes with NFA Desk takes its place again."
+                                       : "Its file in data/presets/ is removed. Items already in your queue keep their details.")
+        }
+    }
+
+    private func delete(_ preset: LibraryPresetCatalog.Preset) async {
+        do { _ = try await model.engine("preset_delete", ["id": preset.id], as: DeletedPreset.self) }
+        catch { self.error = error.localizedDescription }
+        await load()
     }
 
     private func load() async {

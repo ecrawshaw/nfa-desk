@@ -60,6 +60,8 @@ internal sealed class CatalogSection<T> : UserControl where T : class
 
     private void UpdateRefresh() => refresh.IsEnabled = !loading && model.CanSetUp;
 
+    public void Reload() => _ = LoadAsync();
+
     private async Task LoadAsync()
     {
         var request = ++generation;

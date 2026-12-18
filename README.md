@@ -21,6 +21,8 @@ The app never asks for them and never fills in SSNs.
   keep the model names or use N/A), or an SBR, SBS or AOW.
 - **Approvals, CLEO packets, Presets and Documents** pages, plus Settings (trust, responsible persons, CLEO,
   backups, updates) and Open on my phone.
+- **Your own presets:** New preset on the Presets page (name, models, overall lengths, calibers); Edit or Delete
+  yours. They're saved in `data/presets/`; editing a shared preset saves your copy, which replaces it.
 - **Debug menu** has the classic helper in a terminal, a preview of the run screen with made-up data, and
   **Use another helper folder…** for the current session of a bundled build.
 

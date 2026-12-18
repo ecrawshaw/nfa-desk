@@ -14,7 +14,8 @@ public sealed record DocumentCatalog(string Folder, DocumentCatalog.Document[] F
 
 public sealed record LibraryPresetCatalog(LibraryPresetCatalog.Preset[] Presets, string[] Problems)
 {
-    public sealed record Preset(string Id, string Name, string Origin, SubmissionPreset.Variant[] Variants);
+    public sealed record Preset(string Id, string Name, string Origin, SubmissionPreset.Variant[] Variants,
+        string? Designer = null, string? Source = null, bool Shared = false);
 }
 
 public sealed record ApprovalGroups(

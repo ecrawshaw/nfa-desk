@@ -314,17 +314,103 @@ def _presets():
     return _p
 
 
+def _preset_files(folder):
+    """{id: file} for the presets in one folder (files that don't parse are left out)."""
+    import yaml
+    out = {}
+    for f in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
+        try:
+            doc = yaml.safe_load(f.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if isinstance(doc, dict) and str(doc.get("id") or "").strip():
+            out[str(doc["id"]).strip()] = f
+    return out
+
+
+def _slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")[:40].strip("-")
+
+
 def presets(_):
-    """The submission presets (shared presets/ + your data/presets/), for the preset picker."""
+    """The submission presets (shared presets/ + your data/presets/), for the preset picker. `shared` = a shared
+    preset has this id (so deleting your copy brings the shared one back)."""
     found, problems = _presets().load_presets()
+    shared = _preset_files(atf.ROOT / "presets")
     return {"presets": [{"id": k, "name": v["name"], "designer": str(v.get("designer") or ""),
-                         "source": str(v.get("source") or ""), "origin": v["origin"],
+                         "source": str(v.get("source") or ""), "origin": v["origin"], "shared": k in shared,
                          "variants": [{"id": x["id"], "label": x["label"], "model": x["model"],
                                        "overall_length": x["overall_length"],
                                        "calibers": [{"value": str(c["value"]), "label": str(c.get("label") or c["value"])}
                                                     for c in x["calibers"]]} for x in v["variants"]]}
                         for k, v in found.items()],
             "problems": problems}
+
+
+def preset_save(p):
+    """Save one of your presets to data/presets/ (the checks the loader makes first; nothing is written if one fails).
+    p: {"preset": {name, designer, source, variants: [{id?, label, model, overall_length, calibers: [{value, label}]}]},
+    "replaces": id being edited (it keeps that id; saving a shared preset makes your copy, which replaces it)}.
+    -> {"saved": bool, "id": str, "problems": [str]}"""
+    import yaml
+    src = p.get("preset") or {}
+    name = str(src.get("name") or "").strip()
+    replaces = str(p.get("replaces") or "").strip()
+    pid = replaces or _slug(name)
+    problems = []
+    if not name:
+        problems.append("Name: give the preset a name")
+    elif not pid or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", pid):
+        problems.append("Name: use letters or numbers")
+    found, _ = _presets().load_presets()
+    if not replaces and pid in found:
+        problems.append(f"Name: there is already a preset called {found[pid]['name']}; edit that one or pick another name")
+    variants, seen = [], set()
+    for n, v in enumerate(src.get("variants") or [], 1):
+        label = str(v.get("label") or "").strip()
+        model = str(v.get("model") or "").strip().upper()
+        length = str(v.get("overall_length") or "").strip()
+        calibers = [{"value": str(c.get("value") or "").strip(),
+                     "label": str(c.get("label") or "").strip() or str(c.get("value") or "").strip()}
+                    for c in v.get("calibers") or [] if str(c.get("value") or "").strip()]
+        if not (label or model or length or calibers):
+            continue  # an empty row the person added and never filled in
+        vid = str(v.get("id") or "").strip() or _slug(label or model) or f"model-{n}"
+        base, k = vid, 2
+        while vid in seen:
+            vid, k = f"{base}-{k}", k + 1
+        seen.add(vid)
+        variants.append({"id": vid, **({"label": label} if label else {}), "model": model, "overall_length": length,
+                         "calibers": calibers})
+    doc = {"id": pid, "name": name}
+    for key in ("designer", "source"):
+        if str(src.get(key) or "").strip():
+            doc[key] = str(src[key]).strip()
+    doc["variants"] = variants
+    problems += ["Add at least one model" if x == "Preset: no variants" else re.sub(r"^Preset variant (\d+)", r"Model \1", x)
+                 for x in _presets().validate(doc, "Preset") if not x.startswith(("Preset: id", "Preset: name"))]
+    if problems:
+        return {"saved": False, "id": pid, "problems": problems}
+    folder = atf.DATA / "presets"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = _preset_files(folder).get(pid) or folder / f"{_slug(pid) or 'preset'}.yaml"
+    text = ("# Made in NFA Desk. Shared presets are in presets/; this one is yours (data/presets/).\n"
+            + yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, default_flow_style=False))
+    tmp = target.with_suffix(".yaml.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, target)
+    return {"saved": True, "id": pid, "problems": []}
+
+
+def preset_delete(p):
+    """Delete one of your presets from data/presets/ (shared presets can't be deleted; a shared one with the same id
+    comes back). -> {"deleted": id, "shared": bool}"""
+    pid = str(p.get("id") or "").strip()
+    f = _preset_files(atf.DATA / "presets").get(pid)
+    if f is None:
+        raise ValueError("Only your own presets can be deleted")
+    f.unlink()
+    return {"deleted": pid, "shared": pid in _preset_files(atf.ROOT / "presets")}
 
 
 def _preset_plan(p, rows):
@@ -876,7 +962,7 @@ def update_apply(_):
 
 
 METHODS = {f.__name__: f for f in (template_form, template_check, template_build, update_info, update_apply, cleo_copies, cleo_copy_set, cleo_copy_remove, add_defaults, add_preview, add, edit, remove, set_built, clear_built, check_setup,
-                                   overview, documents, packet_mailed, export, presets, preset_preview, preset_add, resolve, file_plan,
+                                   overview, documents, packet_mailed, export, presets, preset_save, preset_delete, preset_preview, preset_add, resolve, file_plan,
                                    settings_get, settings_read_template, settings_validate, settings_save, nfa_preview, nfa_add,
                                    refile_candidates, redate, preview, backup_now)}
 

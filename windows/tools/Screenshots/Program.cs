@@ -1,3 +1,4 @@
+using NFADesk.ViewModels.Pages;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -80,6 +81,9 @@ internal static class Shots
             scrollTo: "Choose Their signed 5320.23 PDF");
         await Sheet(new AddItemSheet(model).CreateWindow("Add items"), "11-add-items");
         await Sheet(new PresetSheet(model).CreateWindow("Add from a preset"), "12-add-from-preset");
+        await Sheet(new PresetEditorSheet(model, new LibraryPresetCatalog.Preset("ex1", "EX1", "shared",
+            [new SubmissionPreset.Variant("9mm-3416", "9mm EX1, 3/4x16 mount", "EX1 9MM", "6.62", [new("9", "9mm Luger"), new("30", "300 Blackout")])]),
+            () => { }).CreateWindow("Edit EX1"), "12b-edit-preset");
         await Sheet(new FilingWizard(model).CreateWindow("File queued items"), "13-file");
         await Sheet(new TemplateBuilderSheet(model, 0).CreateWindow("Make a 5320.23 template"), "14-template-builder", settle: 4000);
 
