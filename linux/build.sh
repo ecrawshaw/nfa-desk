@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Linux packages: dist/NFA-Desk-Linux-x64.tar.gz and dist/NFA-Desk-Linux-arm64.tar.gz.
+# Builds the Linux packages: dist/NFA-Desk-Linux-x64-beta.tar.gz and dist/NFA-Desk-Linux-arm64-beta.tar.gz.
 # The app is the Avalonia app in windows/src (the same code as the Windows app); see linux/PORTING.md.
 #   linux/build.sh            both architectures
 #   linux/build.sh x64        one architecture (x64 or arm64)
@@ -69,7 +69,7 @@ for arch in "${architectures[@]}"; do
         package_notices "$assets" HarfBuzzSharp.NativeAssets.Linux LICENSE.txt THIRD-PARTY-NOTICES.txt
     } > "$out/THIRD-PARTY-NOTICES.txt"
 
-    archive="$root/dist/NFA-Desk-Linux-$arch.tar.gz"
+    archive="$root/dist/NFA-Desk-Linux-$arch-beta.tar.gz"
     COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$archive.tmp" -C "$stage/$arch" nfa-desk 2>/dev/null \
         || COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname root -czf "$archive.tmp" -C "$stage/$arch" nfa-desk
     mv -f "$archive.tmp" "$archive"

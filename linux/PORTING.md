@@ -1,4 +1,4 @@
-# NFA Desk for Linux
+# NFA Desk for Linux (beta)
 
 Linux uses the Windows app's code: the Avalonia app in `../windows/src/NFADesk` runs on Linux unchanged apart from
 the platform layer. There is no separate Linux source tree. `windows/PORTING.md` is the contract for both.
@@ -28,7 +28,7 @@ Stopping a run uses the stop file (`NFADESK_STOP_FILE`), the same as on Windows.
 ## Package
 
 `linux/build.sh [x64|arm64]` publishes self-contained single-file builds for `linux-x64` and `linux-arm64` and
-writes `dist/NFA-Desk-Linux-<arch>.tar.gz`, containing one `nfa-desk/` folder:
+writes `dist/NFA-Desk-Linux-<arch>-beta.tar.gz`, containing one `nfa-desk/` folder:
 
 - `nfa-desk`: the app (the published `NFA Desk` executable, renamed)
 - `Resources/`: the shared Python scripts from `../Resources`
