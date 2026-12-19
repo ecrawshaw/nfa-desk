@@ -25,6 +25,31 @@ the current directory.
 
 Stopping a run uses the stop file (`NFADESK_STOP_FILE`), the same as on Windows.
 
+## Build and test from source (on Linux)
+
+Needs git, curl, bash and perl (standard on Ubuntu and most distributions).
+
+```sh
+# 1. The .NET 10 SDK, for this user only (Microsoft's installer; no sudo):
+curl -fsSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
+bash dotnet-install.sh --channel 10.0          # installs to ~/.dotnet
+
+# 2. This branch and the helper, side by side:
+git clone -b linux-port https://github.com/ecrawshaw/nfa-desk.git
+git clone -b presets https://github.com/ecrawshaw/eforms-form1.git
+
+# 3. Build your architecture (x64 or arm64; no argument builds both):
+cd nfa-desk
+linux/build.sh x64                             # writes dist/NFA-Desk-Linux-x64-beta.tar.gz
+
+# 4. Unpack and run, or install:
+mkdir -p ~/nfa-desk-test && tar -xzf dist/NFA-Desk-Linux-x64-beta.tar.gz -C ~/nfa-desk-test
+~/nfa-desk-test/nfa-desk/nfa-desk               # or: ~/nfa-desk-test/nfa-desk/install.sh
+```
+
+Then follow the package's README.txt. Report problems at https://github.com/ecrawshaw/nfa-desk/issues, with
+`~/.local/share/NFA Desk/Logs/crash.log` if the app crashed.
+
 ## Package
 
 `linux/build.sh [x64|arm64]` publishes self-contained single-file builds for `linux-x64` and `linux-arm64` and
@@ -35,8 +60,8 @@ writes `dist/NFA-Desk-Linux-<arch>-beta.tar.gz`, containing one `nfa-desk/` fold
 - `helper/`: the bundled eforms-form1 helper (`tools/bundle-helper.sh`)
 - `install.sh`: per-user install with no sudo: app in `~/.local/opt/nfa-desk`, desktop entry and icon in
   `~/.local/share`, `~/.local/bin/nfa-desk` link; `--uninstall` removes them and keeps the records
-- `nfa-desk.desktop.in`, `nfa-desk.png` (256 px, drawn by `tools/make-icon.swift`; set `NFA_DESK_ICON_PNG` to build
-  off macOS), `README.txt`, licences and notices
+- `nfa-desk.desktop.in`, `nfa-desk.png` (256 px, committed as `linux/nfa-desk.png`; redraw it on a Mac with
+  `swift tools/make-icon.swift --png 256 linux/nfa-desk.png`), `README.txt`, licences and notices
 
 Flatpak and Snap are not used: their sandboxes get in the way of the helper, its browser and the data folder.
 

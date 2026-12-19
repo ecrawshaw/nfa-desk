@@ -7,19 +7,18 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 project="$root/windows/src/NFADesk/NFADesk.csproj"
+# .NET 10 SDK: $DOTNET, else ~/.dotnet/dotnet (the official installer's default), else dotnet on PATH.
 dotnet="${DOTNET:-$HOME/.dotnet/dotnet}"
+[[ -x "$dotnet" ]] || dotnet="$(command -v dotnet || true)"
+[[ -n "$dotnet" ]] || { printf 'The .NET 10 SDK is not installed (see linux/PORTING.md).\n' >&2; exit 1; }
 architectures=("${@:-x64 arm64}")
 read -r -a architectures <<< "${architectures[*]}"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/nfa-desk-linux.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
-# The icon: tools/make-icon.swift draws it (needs macOS); elsewhere, set NFA_DESK_ICON_PNG to a 256 px PNG.
-icon="$stage/nfa-desk.png"
-if [[ -n "${NFA_DESK_ICON_PNG:-}" ]]; then
-    cp "$NFA_DESK_ICON_PNG" "$icon"
-else
-    swift -module-cache-path "$root/.build/IconModuleCache" "$root/tools/make-icon.swift" --png 256 "$icon"
-fi
+# The icon is linux/nfa-desk.png (256 px), drawn on a Mac by:
+#   swift tools/make-icon.swift --png 256 linux/nfa-desk.png
+icon="$root/linux/nfa-desk.png"
 
 packages="$("$dotnet" msbuild "$project" -getProperty:NuGetPackageRoot)"
 version="$("$dotnet" msbuild "$project" -p:Configuration=Release -getProperty:Version)"
