@@ -1,15 +1,16 @@
-NFA Desk for Linux
-==================
+NFA Desk for Linux (beta)
+=========================
 
 NFA Desk is a desktop app for filing ATF eForms Form 1s with the eforms-form1 helper.
 
-Linux support is new and has had less testing than the Mac app. Please report problems at
+This is a beta: the Linux app has had only light testing (Ubuntu 24.04 ARM64) and may have bugs that the Mac
+app does not. Please report problems at
 https://github.com/ecrawshaw/nfa-desk/issues
 
 Getting started
 ---------------
 1. Unpack the download and open a terminal in the unpacked folder:
-       tar -xzf NFA-Desk-Linux-x64.tar.gz
+       tar -xzf NFA-Desk-Linux-x64-beta.tar.gz
        cd nfa-desk
 2. Install it for your user (no sudo needed):
        ./install.sh

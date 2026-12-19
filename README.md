@@ -56,7 +56,7 @@ The Windows and Linux apps are one Avalonia (.NET) app in `windows/`, a port of 
 and safety rules. Build the Windows zip with `windows/build.sh` and the Linux packages with `linux/build.sh`
 (both need the official .NET 10 SDK in `~/.dotnet`). See `windows/PORTING.md` and `linux/PORTING.md`.
 
-Linux: download `NFA-Desk-Linux-x64.tar.gz` (or `-arm64`), unpack it and run `./install.sh` for a menu entry, or
+Linux (beta, lightly tested): download `NFA-Desk-Linux-x64-beta.tar.gz` (or `-arm64-beta`), unpack it and run `./install.sh` for a menu entry, or
 run `./nfa-desk` in place. The package's README.txt has the details.
 
 ## Tests
