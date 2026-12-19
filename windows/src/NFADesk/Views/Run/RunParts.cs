@@ -1,3 +1,4 @@
+using NFADesk.Core;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -18,7 +19,7 @@ internal static class RunParts
     public static IBrush GreenTint => ViewParts.ThemeBrush("SystemFillColorSuccessBackgroundBrush");
     public static IBrush OrangeTint => ViewParts.ThemeBrush("SystemFillColorCautionBackgroundBrush");
     public static IBrush RedTint => ViewParts.ThemeBrush("SystemFillColorCriticalBackgroundBrush");
-    private static readonly FontFamily Monospace = new(OperatingSystem.IsWindows() ? "Consolas" : "Menlo");
+    private static readonly FontFamily Monospace = new(Platform.CurrentOS switch { HostOS.Windows => "Consolas", HostOS.Mac => "Menlo", _ => "DejaVu Sans Mono, Liberation Mono, monospace" });
 
     public static TextBlock Text(string? text, double size = 14, bool strong = false,
         IBrush? color = null, bool quiet = false, bool mono = false)

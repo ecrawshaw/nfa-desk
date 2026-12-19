@@ -103,7 +103,7 @@ internal sealed class UpdatePane : UserControl
                 + (updated.Packages ? " Python packages and Chromium were updated too." : ""), SuccessBrush));
             if (updated.ServerApi)
                 details.Children.Add(ViewParts.Notice(InfoBarSeverity.Warning, "Your inventory server needs this update too (see server/README.md)."));
-            details.Children.Add(Secondary("The Windows app itself is separate: rebuild it from windows/ if the release notes mention it.", 12));
+            details.Children.Add(Secondary("NFA Desk itself is separate: download its new release if the release notes mention it.", 12));
         }
         ShowText(error, failure);
     }

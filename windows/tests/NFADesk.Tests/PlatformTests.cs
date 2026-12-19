@@ -39,6 +39,57 @@ public sealed class PlatformTests
         Assert.Equal(windows ? $"/select,\"{path}\"" : path, windows ? reveal.Arguments : reveal.ArgumentList[^1]);
     }
 
+    [Fact]
+    public void LinuxUsesXdgFoldersAndDesktopCommands()
+    {
+        using var root = new TestDirectory();
+        var config = root.Join("config");
+        var data = root.Join("share");
+        var workspace = root.Join("helper with spaces");
+        var file = Path.Combine(root.Join("out"), "test file.pdf");
+        var platform = new Platform(HostOS.Linux, config, data, root.Join("Home"));
+        Assert.True(platform.IsLinux);
+        Assert.False(platform.IsWindows);
+        Assert.Equal(Path.Combine(config, "NFA Desk", "settings.json"), platform.SettingsPath);
+        Assert.Equal(Path.Combine(data, "NFA Desk", "helper"), platform.ManagedHelperFolder);
+        Assert.Equal(Path.Combine(data, "NFA Desk", "Logs"), platform.RunLogs);
+        Assert.Equal(Path.Combine(workspace, ".venv", "bin", "python"), platform.Python(workspace));
+        Assert.Equal("install.sh", platform.InstallerName);
+        var installer = platform.Install(workspace);
+        Assert.Equal("/bin/bash", installer.FileName);
+        Assert.Equal(workspace, installer.WorkingDirectory);
+        var open = platform.OpenPath(file);
+        Assert.Equal("xdg-open", open.FileName);
+        Assert.Equal(file, open.ArgumentList[^1]);
+        var reveal = platform.RevealPath(file);
+        Assert.Equal("xdg-open", reveal.FileName);
+        Assert.Equal(root.Join("out"), reveal.ArgumentList[^1]);
+        Assert.Equal(root.Path, platform.RevealPath(root.Join("out") + Path.DirectorySeparatorChar).ArgumentList[^1]);
+    }
+
+    [Theory]
+    [InlineData("gnome-terminal", "--working-directory=/w", "--")]
+    [InlineData("konsole", "--workdir", "/w")]
+    [InlineData("xfce4-terminal", "--working-directory=/w", "-x")]
+    [InlineData("xterm", "-e", null)]
+    public void LinuxClassicHelperOpensTheFirstTerminalFound(string terminal, string first, string? second)
+    {
+        var info = Platform.LinuxTerminal("/w", "/w/atf", name => name == terminal);
+        Assert.Equal(terminal, info.FileName);
+        Assert.Equal("/w", info.WorkingDirectory);
+        Assert.Equal(first, info.ArgumentList[0]);
+        if (second is not null) Assert.Equal(second, info.ArgumentList[1]);
+        Assert.Equal("/w/atf", info.ArgumentList[^1]);
+    }
+
+    [Fact]
+    public void LinuxClassicHelperPrefersTheSystemDefaultTerminal()
+    {
+        var info = Platform.LinuxTerminal("/w", "/w/atf", _ => true);
+        Assert.Equal("x-terminal-emulator", info.FileName);
+        Assert.Equal("xterm", Platform.LinuxTerminal("/w", "/w/atf", _ => false).FileName);
+    }
+
     private static string Helper(Platform platform, string path)
     {
         Directory.CreateDirectory(Path.Combine(path, "src"));

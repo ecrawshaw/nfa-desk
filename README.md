@@ -50,6 +50,15 @@ ad hoc, and writes `dist/NFA Desk.app` and `dist/NFA-Desk-Mac.zip`. To use it on
 Developer ID and notarize it. App Sandbox is off on purpose, so the helper can run Python and Chromium and use the
 workspace.
 
+## Windows and Linux
+
+The Windows and Linux apps are one Avalonia (.NET) app in `windows/`, a port of this Mac app with the same screens
+and safety rules. Build the Windows zip with `windows/build.sh` and the Linux packages with `linux/build.sh`
+(both need the official .NET 10 SDK in `~/.dotnet`). See `windows/PORTING.md` and `linux/PORTING.md`.
+
+Linux: download `NFA-Desk-Linux-x64.tar.gz` (or `-arm64`), unpack it and run `./install.sh` for a menu entry, or
+run `./nfa-desk` in place. The package's README.txt has the details.
+
 ## Tests
 
 ```sh

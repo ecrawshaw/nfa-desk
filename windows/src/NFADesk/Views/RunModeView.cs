@@ -493,7 +493,7 @@ public sealed class RunModeView : UserControl
             content.Children.Add(RunParts.Text("Last 20 stderr lines", 13, true));
             content.Children.Add(RunParts.Selectable(string.Join("\n", Job.Details.TakeLast(20)), 12, mono: true));
         }
-        var reveal = RunParts.Button(OperatingSystem.IsWindows() ? "Show run log in File Explorer" : "Show run log in Finder", () =>
+        var reveal = RunParts.Button($"Show run log in {Platform.FileManager}", () =>
         {
             if (Job.LogPath is { } path) revealPath(path);
         });
