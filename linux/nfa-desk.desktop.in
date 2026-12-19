@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NFA Desk
+GenericName=NFA eForms filing
+Comment=File and track ATF eForms Form 1s with the eforms-form1 helper
+Exec="@APP@/nfa-desk"
+Icon=nfa-desk
+Terminal=false
+Categories=Office;
+StartupWMClass=nfa-desk

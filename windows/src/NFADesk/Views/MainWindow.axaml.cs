@@ -20,7 +20,7 @@ namespace NFADesk.Views;
 public sealed partial class MainWindow : Window
 {
     private readonly MainViewModel model;
-    internal static string ThisComputer => OperatingSystem.IsWindows() ? "this PC" : "this Mac";
+    internal static string ThisComputer => Platform.ThisComputer;
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly Dictionary<Section, NavigationViewItem> navigation = [];
     private readonly Dictionary<string, MenuItem> overflow = [];
@@ -169,7 +169,7 @@ public sealed partial class MainWindow : Window
         }
 
         Add("ChooseProject", "Choose Project Folder…", key: Key.O, command: model.ChooseWorkspaceCommand);
-        Add("ShowProject", OperatingSystem.IsWindows() ? "Show Project in File Explorer" : "Show Project in Finder",
+        Add("ShowProject", $"Show Project in {Platform.FileManager}",
             key: Key.O, modifiers: KeyModifiers.Control | KeyModifiers.Shift, command: model.RevealCommand);
         Add("RefreshInventory", "Refresh Inventory", key: Key.R, command: model.RefreshCommand);
         Add("Export", "Export", command: model.ExportInventoryCommand);

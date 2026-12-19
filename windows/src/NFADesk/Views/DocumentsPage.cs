@@ -108,7 +108,7 @@ internal static class DocumentLibrary
 
     private static Control Actions(MainViewModel model, DocumentCatalog.Document file)
     {
-        var reveal = OperatingSystem.IsWindows() ? "Show in File Explorer" : "Show in Finder";
+        var reveal = $"Show in {Platform.FileManager}";
         var preview = new Button { Content = "Quick Look" };
         preview.Click += async (_, _) =>
         {
