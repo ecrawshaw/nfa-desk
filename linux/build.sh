@@ -20,7 +20,6 @@ trap 'rm -rf "$stage"' EXIT
 #   swift tools/make-icon.swift --png 256 linux/nfa-desk.png
 icon="$root/linux/nfa-desk.png"
 
-packages="$("$dotnet" msbuild "$project" -getProperty:NuGetPackageRoot)"
 version="$("$dotnet" msbuild "$project" -p:Configuration=Release -getProperty:Version)"
 bash "$root/tools/bundle-helper.sh" "$stage/helper" "$version"
 
@@ -43,6 +42,9 @@ for arch in "${architectures[@]}"; do
     out="$stage/$arch/nfa-desk"
     "$dotnet" publish "$project" -c Release -r "$rid" --self-contained -p:PublishSingleFile=true \
         -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o "$stage/$arch/publish"
+    # Asked after publish: before the first restore (a fresh clone) the package folder is not known yet.
+    packages="$("$dotnet" msbuild "$project" -getProperty:NuGetPackageRoot)"
+    packages="${packages:-${NUGET_PACKAGES:-$HOME/.nuget/packages}}"
     mkdir -p "$out"
     # The single-file app can be renamed; a name without a space suits Linux shells and .desktop files.
     mv "$stage/$arch/publish/NFA Desk" "$out/nfa-desk"
