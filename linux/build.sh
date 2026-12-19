@@ -71,8 +71,12 @@ for arch in "${architectures[@]}"; do
     } > "$out/THIRD-PARTY-NOTICES.txt"
 
     archive="$root/dist/NFA-Desk-Linux-$arch-beta.tar.gz"
-    COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$archive.tmp" -C "$stage/$arch" nfa-desk 2>/dev/null \
-        || COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname root -czf "$archive.tmp" -C "$stage/$arch" nfa-desk
+    # Owner shown as root:root in the archive. GNU tar (Linux) and bsdtar (macOS) spell this differently.
+    if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+        tar --owner=0 --group=0 --numeric-owner -czf "$archive.tmp" -C "$stage/$arch" nfa-desk
+    else
+        COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "$archive.tmp" -C "$stage/$arch" nfa-desk
+    fi
     mv -f "$archive.tmp" "$archive"
     printf '\nBuilt app package: %s\n' "$archive"
 done
