@@ -282,6 +282,12 @@ struct SetupWizardView: View {
                 if let workspace = model.workspace {
                     Label(workspace.path, systemImage: "checkmark.circle.fill").foregroundStyle(.green).textSelection(.enabled)
                 }
+                if model.managedFolder != nil {
+                    HStack {
+                        Button("Use my existing eforms-form1 folder…") { model.chooseWorkspace() }
+                        if model.usingOtherHelper { Button("Use built-in helper") { model.useBuiltInHelper() } }
+                    }.disabled(model.running || model.activeRun != nil)
+                }
                 privacyNote
             }.padding(.horizontal, 32).padding(.bottom, 24)
         }

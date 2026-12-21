@@ -165,6 +165,13 @@ public sealed partial class SetupWizardView
             ToolTip.SetTip(folder, workspace);
             panel.Children.Add(folder);
         }
+        if (model.ManagedFolder is not null)
+        {
+            var row = ViewParts.Row(new Button { Content = "Use my existing eforms-form1 folder…", Command = model.ChooseWorkspaceCommand });
+            if (model.UsingOtherHelper) row.Children.Add(new Button { Content = "Use built-in helper", Command = model.UseBuiltInHelperCommand });
+            row.IsEnabled = model.CanSetUp;
+            panel.Children.Add(row);
+        }
         panel.Children.Add(Note(Privacy));
         return panel;
     }

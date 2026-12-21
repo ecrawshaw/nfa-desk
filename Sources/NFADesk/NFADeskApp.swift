@@ -77,6 +77,10 @@ struct NFADeskApp: App {
             CommandMenu("Debug") {
                 Button("Use another helper folder…") { model.chooseWorkspace() }
                     .disabled(model.running || model.activeRun != nil)
+                if model.usingOtherHelper {
+                    Button("Use built-in helper") { model.useBuiltInHelper() }
+                        .disabled(model.running || model.activeRun != nil)
+                }
                 Divider()
                 Button("Show run logs") { RunLog.showFolder() }
                 Button("Open last run log") { RunLog.openLast() }

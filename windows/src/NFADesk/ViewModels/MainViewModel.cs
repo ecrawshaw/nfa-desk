@@ -15,6 +15,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly Platform platform;
     private Task? refreshTask;
     private string? persistedWorkspace;
+    private string? helperFolder;
     private int workspaceGeneration;
     private int setupCheckGeneration;
     private bool setupDeferred;
@@ -27,7 +28,7 @@ public sealed partial class MainViewModel : ObservableObject
     public Func<Task<string?>>? PickWorkspace { get; set; }
 
     [ObservableProperty] private Section section = Section.Inventory;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(Ready), nameof(CanUseWorkspace))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Ready), nameof(CanUseWorkspace), nameof(UsingOtherHelper))]
     private string? workspace;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SetupBanner), nameof(VisibleItems))]
     private Snapshot snapshot = new();
@@ -109,6 +110,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { settings = new AppSettings(); Error = ex.Message; }
         classicTerminal = settings.ClassicTerminal;
         persistedWorkspace = settings.Workspace;
+        helperFolder = settings.HelperFolder;
         var directory = executableDirectory ?? AppContext.BaseDirectory;
         var bundled = new ManagedHelper(Path.Combine(directory, "helper"), this.platform.ManagedHelperFolder);
         try
@@ -118,7 +120,8 @@ public sealed partial class MainViewModel : ObservableObject
                 ManagedFolder = this.platform.ManagedHelperFolder;
                 var old = bundled.Prepare(() => (settings.Workspace is { } saved ? new[] { saved } : [])
                     .Concat(WorkspaceDiscovery.Nearby(directory, this.platform)));
-                Workspace = ManagedFolder;
+                // A folder chosen with "Use another helper folder…" stays chosen (issue #1); otherwise the built-in copy.
+                Workspace = helperFolder is { } chosen && WorkspaceDiscovery.IsWorkspace(chosen, this.platform) ? chosen : ManagedFolder;
                 if (old is not null)
                     MigrationNotice = $"Your records were copied from {old}. From now on NFA Desk uses its own copy (Settings → Open data folder), so don't file from that folder's menu any more. Keep it as a backup: your photo, fingerprint or trust PDF may still be there.";
             }
@@ -156,7 +159,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void SaveSettings()
     {
-        try { settingsStore.Write(new AppSettings(persistedWorkspace, ClassicTerminal)); }
+        try { settingsStore.Write(new AppSettings(persistedWorkspace, ClassicTerminal, helperFolder)); }
         catch (Exception ex) { Error = ex.Message; }
     }
 
@@ -179,9 +182,35 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         }
 
+        var full = Path.GetFullPath(path);
+        if (ManagedFolder is { } managed)
+            // The built-in copy is used unless another folder is saved here; Workspace stays the pre-bundle folder.
+            helperFolder = SamePath(full, managed) ? null : full;
+        else
+            persistedWorkspace = full;
+        return await SwitchWorkspaceAsync(full);
+    }
+
+    /// True when a bundled app is using a folder chosen with "Use another helper folder…".
+    public bool UsingOtherHelper => ManagedFolder is { } managed && Workspace is { } folder && !SamePath(folder, managed);
+
+    /// Go back to NFA Desk's own copy of the helper after "Use another helper folder…".
+    [RelayCommand]
+    private async Task UseBuiltInHelperAsync()
+    {
+        if (ManagedFolder is not { } managed || ActiveRun is not null || !CanSetUp) return;
+        helperFolder = null;
+        await SwitchWorkspaceAsync(managed);
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+
+    private async Task<bool> SwitchWorkspaceAsync(string full)
+    {
         workspaceGeneration++;
-        persistedWorkspace = Path.GetFullPath(path);
-        Workspace = persistedWorkspace;
+        Workspace = full;
         SaveSettings();
         Loading = false;
         Snapshot = new Snapshot();
@@ -534,7 +563,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void OpenPath(string path) => Open(() => platform.OpenPath(path));
     public void OpenDataFolder()
     {
-        if ((ManagedFolder ?? Workspace) is { } folder) OpenPath(folder);
+        if ((Workspace ?? ManagedFolder) is { } folder) OpenPath(folder);
     }
     public void RevealPath(string path) => Open(() => platform.RevealPath(path));
 

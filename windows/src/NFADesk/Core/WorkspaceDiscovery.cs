@@ -29,7 +29,8 @@ public static class WorkspaceDiscovery
     }
 }
 
-public sealed record AppSettings(string? Workspace = null, bool ClassicTerminal = false);
+/// <param name="HelperFolder">A folder chosen with "Use another helper folder…" while a bundled helper exists.</param>
+public sealed record AppSettings(string? Workspace = null, bool ClassicTerminal = false, string? HelperFolder = null);
 
 public sealed class AppSettingsStore(string path)
 {

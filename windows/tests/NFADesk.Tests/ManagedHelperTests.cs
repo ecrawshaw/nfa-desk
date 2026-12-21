@@ -213,6 +213,35 @@ public sealed class ManagedHelperTests
         Assert.Null(new MainViewModel(platform, environment, directory).MigrationNotice);
     }
 
+    [Fact]
+    public async Task ChosenHelperFolderIsKeptAcrossLaunchesUntilBuiltInIsChosen()
+    {
+        using var root = new TestDirectory();
+        var platform = new Platform(true, root.Join("Roaming"), root.Join("Local"), root.Join("Home"));
+        var directory = root.Join("App");
+        var own = root.Join("Own");
+        foreach (var path in new[] { "src/ui.py", "src/atf.py", "install.cmd", "requirements.txt" }) Put(own, path, "");
+        Put(root.Join("App", "helper"), BundleInfo, "{\"helperCommit\":\"commit\",\"appVersion\":\"one\"}");
+        Put(root.Join("App", "helper"), "src/ui.py", "bundle");
+
+        var first = new MainViewModel(platform, "", directory);
+        Assert.Equal(platform.ManagedHelperFolder, first.Workspace);
+        Assert.False(first.UsingOtherHelper);
+        Assert.True(await first.UseWorkspaceAsync(own));
+        Assert.True(first.UsingOtherHelper);
+
+        var second = new MainViewModel(platform, "", directory);
+        Assert.Equal(own, second.Workspace);
+        Assert.True(second.UsingOtherHelper);
+        await second.UseBuiltInHelperCommand.ExecuteAsync(null);
+        Assert.Equal(platform.ManagedHelperFolder, second.Workspace);
+
+        Assert.Equal(platform.ManagedHelperFolder, new MainViewModel(platform, "", directory).Workspace);
+        Directory.Delete(own, recursive: true);
+        new AppSettingsStore(platform.SettingsPath).Write(new AppSettings(HelperFolder: own));
+        Assert.Equal(platform.ManagedHelperFolder, new MainViewModel(platform, "", directory).Workspace);
+    }
+
     private static string Put(string folder, string path, string text)
     {
         var file = Path.Combine(folder, path);

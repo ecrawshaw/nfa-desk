@@ -166,7 +166,9 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
                     let previous = saved.map { [URL(fileURLWithPath: $0)] } ?? []
                     return previous + WorkspaceDiscovery.nearby(directory).filter(WorkspaceDiscovery.isWorkspace)
                 }
-                workspace = bundled.folder
+                // A folder chosen with "Use another helper folder…" stays chosen (issue #1); otherwise the built-in copy.
+                let chosen = UserDefaults.standard.string(forKey: AppModel.helperFolderKey).map { URL(fileURLWithPath: $0) }
+                workspace = chosen.flatMap { WorkspaceDiscovery.isWorkspace($0) ? $0 : nil } ?? bundled.folder
                 if let old {
                     migrationNotice = "Your records were copied from \(old.path). From now on NFA Desk uses its own copy (Settings → Open data folder), so don't file from that folder's menu any more. Keep it as a backup: your photo, fingerprint or trust PDF may still be there."
                 }
@@ -210,8 +212,36 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
             error = "That folder doesn't contain eforms-form1. Choose the project folder containing src/ui.py."
             return
         }
+        if let managedFolder {
+            // The built-in copy is used unless another folder is saved here; "workspace" stays the pre-bundle folder.
+            if url.standardizedFileURL.path == managedFolder.standardizedFileURL.path {
+                UserDefaults.standard.removeObject(forKey: AppModel.helperFolderKey)
+            } else {
+                UserDefaults.standard.set(url.path, forKey: AppModel.helperFolderKey)
+            }
+        } else {
+            UserDefaults.standard.set(url.path, forKey: "workspace")
+        }
+        switchWorkspace(to: url)
+    }
+
+    /// Go back to NFA Desk's own copy of the helper after "Use another helper folder…".
+    func useBuiltInHelper() {
+        guard let managedFolder, activeRun == nil, !running else { return }
+        UserDefaults.standard.removeObject(forKey: AppModel.helperFolderKey)
+        switchWorkspace(to: managedFolder)
+    }
+
+    /// True when a bundled app is using a folder chosen with "Use another helper folder…".
+    var usingOtherHelper: Bool {
+        guard let managedFolder, let workspace else { return false }
+        return workspace.standardizedFileURL.path != managedFolder.standardizedFileURL.path
+    }
+
+    static let helperFolderKey = "helperFolder"
+
+    private func switchWorkspace(to url: URL) {
         workspace = url
-        UserDefaults.standard.set(url.path, forKey: "workspace")
         refreshTask?.cancel(); loading = false
         snapshot = Snapshot()
         setupDeferred = false; setupChecks = []
@@ -225,7 +255,7 @@ final class AppModel: NSObject, ObservableObject, LocalProcessTerminalViewDelega
     }
 
     func openDataFolder() {
-        if let folder = managedFolder ?? workspace { NSWorkspace.shared.open(folder) }
+        if let folder = workspace ?? managedFolder { NSWorkspace.shared.open(folder) }
     }
 
     func refresh() {

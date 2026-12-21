@@ -230,6 +230,7 @@ public sealed partial class MainWindow : Window
     internal static (string Name, string Title, Action Action)[] DebugActions(MainViewModel model) =>
     [
         ("UseAnotherHelper", "Use another helper folder…", () => model.ChooseWorkspaceCommand.Execute(null)),
+        ("UseBuiltInHelper", "Use built-in helper", () => model.UseBuiltInHelperCommand.Execute(null)),
         ("ShowRunLogs", "Show run logs", () => model.ShowRunLogsCommand.Execute(null)),
         ("OpenLastRunLog", "Open last run log", () => model.OpenLastRunLogCommand.Execute(null)),
         ("OpenCrashLog", "Open crash log", () => model.OpenCrashLogCommand.Execute(null)),
@@ -400,6 +401,8 @@ public sealed partial class MainWindow : Window
         Menu("ChooseProject").IsVisible = model.ManagedFolder is null;
         Menu("ChooseProject").IsEnabled = model.ManagedFolder is null && model.CanSetUp;
         Menu("UseAnotherHelper").IsEnabled = model.CanSetUp;
+        Menu("UseBuiltInHelper").IsVisible = model.UsingOtherHelper;
+        Menu("UseBuiltInHelper").IsEnabled = model.CanSetUp;
         Menu("ShowProject").IsEnabled = model.Workspace is not null;
         Menu("RefreshInventory").IsEnabled = canUse && !model.Loading;
         Menu("Export").IsVisible = inventory;
