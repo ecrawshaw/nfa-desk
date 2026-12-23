@@ -267,3 +267,29 @@ def test_editing_a_shared_preset_saves_your_copy_that_replaces_it(root):
     assert call(root, "preset_delete", {"id": "ex1"})["result"]["shared"] is True
     back = next(p for p in call(root, "presets")["result"]["presets"] if p["id"] == "ex1")
     assert back["origin"] == "shared"
+
+
+@pytest.mark.parametrize("layout", ["mac", "windows"])
+def test_a_folder_without_the_builder_uses_the_bundled_one(root, tmp_path_factory, layout):
+    # The original eforms-form1 has no build_5320 or presets ("Use my existing eforms-form1 folder…").
+    for name in ("build_5320.py", "presets.py"):
+        (root / "src" / name).unlink()
+    assert "Use built-in helper" in call(root, "template_form", {"person": 1})["error"]  # nothing bundled: say what to do
+    app = tmp_path_factory.mktemp("app")
+    resources = app / "Resources"
+    helper = (resources if layout == "mac" else app) / "helper"
+    for name in ("src", "forms_blank", "presets"):
+        shutil.copytree(REPO / name, helper / name, ignore=shutil.ignore_patterns("__pycache__"))
+    resources.mkdir(exist_ok=True)
+    engine = shutil.copy(ENGINE, resources / "engine.py")
+
+    def ask(method, params=None):
+        proc = subprocess.run([sys.executable, str(engine), str(root), method], input=json.dumps(params or {}),
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    form = ask("template_form", {"person": 1})
+    assert form["ok"] and form["result"]["groups"] and form["result"]["values"]["applicant_name"]  # the folder's Settings
+    assert not list(app.rglob("__pycache__"))  # writing into the app would break its signature
+    # Presets stay off: such a helper ignores a queued row's own model, so the Form 1 would carry the wrong one.
+    assert "doesn't support presets" in ask("presets")["error"]

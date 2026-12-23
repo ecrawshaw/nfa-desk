@@ -310,7 +310,15 @@ def export(_):
 
 
 def _presets():
-    import presets as _p
+    """No bundled fallback here (unlike _builder): a helper without presets also ignores a queued row's own model, so
+    its Form 1s would be filed with the settings model instead of the preset's."""
+    try:
+        import presets as _p
+    except ModuleNotFoundError as e:
+        if e.name != "presets":
+            raise
+        raise ValueError("The eforms-form1 folder in use doesn't support presets. To use them, choose "
+                         "Debug > Use built-in helper")
     return _p
 
 
@@ -901,7 +909,21 @@ def cleo_copy_remove(p):
 # (not in settings, not in any answer this script returns, not read back).
 
 def _builder():
-    import build_5320 as _b
+    """The folder's own builder, else the one in the helper bundled with the app (the original eforms-form1 has none).
+    The bundled src goes last on the path, so atf stays the folder's: Settings and out/ are still its own."""
+    try:
+        import build_5320 as _b
+    except ModuleNotFoundError as e:
+        if e.name != "build_5320":
+            raise
+        here = Path(__file__).resolve().parent  # Mac: Resources/helper; Windows and Linux: helper next to Resources
+        src = next((d / "helper" / "src" for d in (here, here.parent)
+                    if (d / "helper" / "src" / "build_5320.py").is_file()), None)
+        if src is None:
+            raise ValueError("The eforms-form1 folder in use has no 5320.23 builder. Choose Debug > Use built-in helper")
+        sys.dont_write_bytecode = True  # a __pycache__ inside the app would break its signature
+        sys.path.append(str(src))
+        import build_5320 as _b
     return _b
 
 
