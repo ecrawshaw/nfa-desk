@@ -47,7 +47,7 @@ public sealed class NfaAddSheet : FilingSheet
         AddField("caliber", "Caliber", "one only, e.g. 5.56 or 12", fieldLabel: unit);
         AddField("barrel_length", "Barrel length (in)", "bolt closed, rod to the bolt face");
         AddField("overall_length", "Overall length (in)", "stock fully extended");
-        AddField("description", "Description", "optional, 120 max; MULTI receiver: RECEIVER MARKED MULTI");
+        AddField("description", "Description", "optional, 100 max; MULTI receiver: RECEIVER MARKED MULTI");
         var photoFields = new SettingsFields(this, model, message => { saveError = message; Render(); });
         var photo = photoFields.File("Markings photo", () => draft["photo"], value =>
         {

@@ -197,7 +197,7 @@ struct NfaAddSheet: View {
                 field("caliber", unit, "one only, e.g. 5.56 or 12")
                 field("barrel_length", "Barrel length (in)", "bolt closed, rod to the bolt face")
                 field("overall_length", "Overall length (in)", "stock fully extended")
-                field("description", "Description", "optional, 120 max; MULTI receiver: RECEIVER MARKED MULTI")
+                field("description", "Description", "optional, 100 max; MULTI receiver: RECEIVER MARKED MULTI")
                 HStack {
                     field("photo", "Markings photo", "optional JPG/PDF up to 3 MB")
                     Button("Choose…") {

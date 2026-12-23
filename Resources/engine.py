@@ -138,8 +138,8 @@ def edit(p):
     for k in ("mfr_name", "mfr_address", "mfr_country", "model") if nfa else ():
         if k in changes and not changes[k]:
             problems.append(f"{k.replace('_', ' ')}: required")
-    if "description" in changes and len(changes["description"]) > 120:
-        problems.append("Description: 120 characters max")
+    if "description" in changes and len(changes["description"]) > atf.DESCRIPTION_MAX:
+        problems.append(f"Description: {atf.DESCRIPTION_MAX} characters max")
     if nfa and not problems:
         problems += atf.nfa_row_problems(dict(r, **changes))
     if problems:
@@ -595,7 +595,7 @@ def settings_errors(t, new_template=None):
     if trust_filing:
         _check(errors, "Trust document", f.get("trust_document"), ui._file(suffixes=(".pdf",)))
     for n, doc in enumerate(t.get("docs") or [], 1):
-        _check(errors, f"Supporting document {n}", doc.get("path"), ui._file())
+        _check(errors, f"Supporting document {n}", doc.get("path"), getattr(ui, "_upload_file", None) or ui._file())
         _check(errors, f"Supporting document {n} description", doc.get("description"), ui._need)
     if str(t.get("backup_folder") or "").strip():
         _check(errors, "Backup folder", t["backup_folder"], ui._backup_folder_ok)
@@ -771,8 +771,8 @@ def _nfa_row(p, rows):
         ok = ui._inches(row[key])
         if ok is not True:
             errors[key] = ok
-    if len(row["description"]) > 120:
-        errors["description"] = "120 characters max"
+    if len(row["description"]) > atf.DESCRIPTION_MAX:
+        errors["description"] = f"{atf.DESCRIPTION_MAX} characters max"
     row["photo"] = ui._clean_path(str(p.get("photo") or "")) if str(p.get("photo") or "").strip() else ""
     if not errors:
         for prob in atf.nfa_row_problems(row):
