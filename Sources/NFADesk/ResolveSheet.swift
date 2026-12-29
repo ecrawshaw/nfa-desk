@@ -13,6 +13,7 @@ struct ResolveSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Resolve pending items").font(.title2.bold())
             Text("Pending means Sign & Submit was clicked but the confirmation was never seen. Check the eForms dashboard for this serial before choosing.")
+            Text("Already approved? Close this, open the item and choose Mark Approved.").font(.callout).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(model.snapshot.items.filter { $0.status == "pending" && !resolved.contains($0.serial) }) { item in

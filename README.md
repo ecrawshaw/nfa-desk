@@ -12,7 +12,8 @@ The app never asks for them and never fills in SSNs.
 - **Inventory board:** every item in a column (Queued, Pending, Approved, Built), plus a "Needs attention" column
   when a run stopped part-way or ATF disapproved a form. There is also a table view, with search and a status filter.
   Select queued items to file them, do a practice run or remove them. Click a card to edit, remove, record the
-  build or open the approval PDF.
+  build or open the approval PDF. If Check approvals misses a form you have the approval for, **Mark Approved** in the
+  item's details records it by hand.
 - **Filing runs:** a filing plan to review first, with a deliberate confirm (no default button and a short delay;
   re-filing needs its own acknowledgement). Then the window becomes the run screen: each item's progress, the
   current step, "Your turn" cards for the browser steps, questions answered in place, and the read-back check of

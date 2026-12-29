@@ -44,8 +44,7 @@ public sealed class ItemActions : UserControl
         body.Children.Clear();
         if (item.PipelineStatus == "Queued") Queued();
         else if (item.Status == "approved" && item.Id.StartsWith("inventory:", StringComparison.Ordinal)) Build();
-        else if (item.IsWaiting)
-            body.Children.Add(ViewParts.Text("Filed items are the record of what was submitted, so they can't be changed.", 12));
+        else if (item.IsWaiting) Waiting();
         body.Children.Add(error);
     }
 
@@ -82,6 +81,22 @@ public sealed class ItemActions : UserControl
         body.Children.Add(ViewParts.Row(save, remove));
     }
 
+    private void Waiting()
+    {
+        body.Children.Add(ViewParts.Text("Filed items are the record of what was submitted, so they can't be changed.", 12));
+        body.Children.Add(new Separator());
+        body.Children.Add(ViewParts.Text("ALREADY APPROVED?", 10, true));
+        body.Children.Add(ViewParts.Text("If Check approvals doesn't pick it up, record the approval yourself.", 12));
+        var date = Field("Approval date (MM/DD/YYYY, optional)", "");
+        body.Children.Add(ViewParts.Row(ViewParts.Button("Mark Approved…", async () =>
+        {
+            if (await ViewParts.ConfirmAsync(owner, $"Mark {item.Serial} approved?",
+                    "Only do this if you have the approved Form 1 from ATF. This changes your records here, not anything in eForms.",
+                    "Cancel", "Mark Approved"))
+                await WriteAsync("mark_approved", new { item.Serial, Date = date.Text ?? "" }, $"{item.Serial} marked approved");
+        })));
+    }
+
     private void Build()
     {
         body.Children.Add(ViewParts.Text("BUILD", 10, true));
@@ -102,6 +117,15 @@ public sealed class ItemActions : UserControl
             }));
         body.Children.Add(buttons);
         body.Children.Add(ViewParts.Text("Only approved Form 1s can be built.", 12));
+        if (!item.Manual || item.Built) return;
+        body.Children.Add(new Separator());
+        body.Children.Add(ViewParts.Text("You marked this approved. eForms hasn't confirmed it.", 12));
+        body.Children.Add(ViewParts.Row(ViewParts.Button("Undo Approved…", async () =>
+        {
+            if (await ViewParts.ConfirmAsync(owner, $"Put {item.Serial} back to pending?",
+                    "For an item marked approved by mistake.", "Cancel", "Undo Approved"))
+                await WriteAsync("unmark_approved", new { item.Serial }, $"{item.Serial} is pending again");
+        })));
     }
 
     private TextBox Field(string label, string value)

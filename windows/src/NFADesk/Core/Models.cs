@@ -5,7 +5,7 @@ namespace NFADesk.Core;
 
 public sealed record InventoryItem(string Id, string Serial, string Kind, string Caliber, string Length,
     string Status, string Filed, string Approved, string Application, string Eform, string Conditions,
-    string Design, bool Built, string Pdf, string Model = "")
+    string Design, bool Built, string Pdf, string Model = "", bool Manual = false)
 {
     public string Title => Capitalized(Status);
     public bool IsWaiting => Status is "filed" or "pending";

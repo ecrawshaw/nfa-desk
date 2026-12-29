@@ -17,6 +17,8 @@ struct InventoryItem: Decodable, Identifiable, Hashable {
     var model: String = ""
     let built: Bool
     let pdf: String
+    /// Marked approved by hand, with nothing from eForms recorded: can be undone.
+    var manual: Bool?
 
     var title: String { status.capitalized }
     var isWaiting: Bool { ["filed", "pending"].contains(status) }

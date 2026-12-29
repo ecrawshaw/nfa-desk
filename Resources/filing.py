@@ -250,6 +250,19 @@ def _approved(items):
              "approved": r["approval_date"], "notes": list(notes)} for r, notes in items]
 
 
+def _drop_by_hand(atf, records):
+    """An SBR etc. marked approved by hand (engine.py mark_approved) has no eForm ID, so record_sbrs adds the real
+    approval as a second row: drop the hand-made one."""
+    if atf.server_settings():
+        return
+    found = {(r["serial"].strip().upper(), " ".join(r["type"].upper().split()))
+             for r in records if r["approved"] and r["eform_id"] and atf.is_other_nfa(r)}
+    rows = atf.load_sbrs()
+    keep = [r for r in rows if r["eform_id"] or (r["serial_number"].upper(), r["type"].upper()) not in found]
+    if len(keep) != len(rows):
+        atf.save_sbrs(keep)
+
+
 def approvals(atf, ui, job):
     """Check approvals, as the menu does it: read-only in eForms; recording an import or forms filed by hand asks."""
     if not job.get("confirmed"):
@@ -277,6 +290,7 @@ def approvals(atf, ui, job):
         more_updated, added = atf.apply_approvals(records, import_unknown=True)
         updated += more_updated
     new_nfa = atf.record_sbrs(records)
+    _drop_by_hand(atf, records)
     misread = atf.drop_misread_nfa(records)
     sent = atf.send_approval_pdfs(records) if atf.server_settings() else 0
     waiting = [r["serial_number"] for r in atf.approval_report(records, atf.load_rows(), atf.load_trust())["waiting"]

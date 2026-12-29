@@ -188,6 +188,9 @@ struct ItemActions: View {
     @State private var design = ""
     @State private var confirmRemove = false
     @State private var confirmClear = false
+    @State private var approvalDate = ""
+    @State private var confirmApproved = false
+    @State private var confirmUndo = false
     @State private var working = false
     @State private var error: String?
 
@@ -222,9 +225,25 @@ struct ItemActions: View {
                     Button("Clear", role: .destructive) { run { _ = try await model.engine("clear_built", ["serial": item.serial], as: Ignored.self); model.didWrite("Cleared \(item.serial)") } }
                 } message: { Text("For a suppressor marked built by mistake.") }
                 Text("Only approved Form 1s can be built.").font(.caption).foregroundStyle(.secondary)
+                if item.manual == true && !item.built {
+                    Divider()
+                    Text("You marked this approved. eForms hasn't confirmed it.").font(.caption).foregroundStyle(.secondary)
+                    Button("Undo Approved…") { confirmUndo = true }.disabled(working)
+                        .confirmationDialog("Put \(item.serial) back to pending?", isPresented: $confirmUndo) {
+                            Button("Undo Approved", role: .destructive) { run { _ = try await model.engine("unmark_approved", ["serial": item.serial], as: Ignored.self); model.didWrite("\(item.serial) is pending again") } }
+                        } message: { Text("For an item marked approved by mistake.") }
+                }
             } else if item.isWaiting {
                 Label("Filed items are the record of what was submitted, so they can't be changed.", systemImage: "lock")
                     .font(.caption).foregroundStyle(.secondary)
+                Divider()
+                Text("ALREADY APPROVED?").font(.system(size: 9, weight: .semibold)).tracking(0.7).foregroundStyle(.secondary)
+                Text("If Check approvals doesn't pick it up, record the approval yourself.").font(.caption).foregroundStyle(.secondary)
+                field("Approval date (MM/DD/YYYY, optional)", $approvalDate)
+                Button("Mark Approved…") { confirmApproved = true }.disabled(working)
+                    .confirmationDialog("Mark \(item.serial) approved?", isPresented: $confirmApproved) {
+                        Button("Mark Approved") { run { _ = try await model.engine("mark_approved", ["serial": item.serial, "date": approvalDate], as: Ignored.self); model.didWrite("\(item.serial) marked approved") } }
+                    } message: { Text("Only do this if you have the approved Form 1 from ATF. This changes your records here, not anything in eForms.") }
             }
             if let error { Label(error, systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.callout) }
         }
@@ -234,7 +253,7 @@ struct ItemActions: View {
     }
 
     private func reset() {
-        serial = item.serial; caliber = item.caliber; length = item.length; design = item.design; error = nil
+        serial = item.serial; caliber = item.caliber; length = item.length; design = item.design; approvalDate = ""; error = nil
     }
 
     private func field(_ label: String, _ text: Binding<String>, mono: Bool = false) -> some View {

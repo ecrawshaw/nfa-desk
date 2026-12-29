@@ -22,7 +22,8 @@ public sealed class ResolveSheet : FilingSheet
     {
         close = CloseButton("Close");
         Content = Layout(Stack(18, ViewParts.Text("Resolve pending items", 22, true),
-            ViewParts.Text("Pending means Sign & Submit was clicked but the confirmation was never seen. Check the eForms dashboard for this serial before choosing.")),
+            ViewParts.Text("Pending means Sign & Submit was clicked but the confirmation was never seen. Check the eForms dashboard for this serial before choosing."),
+            ViewParts.Text("Already approved? Close this, open the item and choose Mark Approved.", 12)),
             Scroll(rows), Stack(8, error, Footer(null, close)), 18);
         AttachedToVisualTree += (_, _) =>
         {

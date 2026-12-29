@@ -147,6 +147,84 @@ def test_resolve_needs_a_pending_row(root):
     assert not got["ok"] and "isn't pending" in got["error"]
 
 
+def row_of(root, serial):
+    return next(r for r in rows(root) if r["serial_number"] == serial)
+
+
+def snapshot_of(root, serial):
+    script = ENGINE.with_name("snapshot.py")
+    proc = subprocess.run([sys.executable, str(script), str(root)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    return next(i for i in json.loads(proc.stdout)["items"] if i["serial"] == serial)
+
+
+@pytest.mark.parametrize("status", ["filed", "pending"])
+def test_mark_approved_by_hand_and_undo(root, status):
+    path = root / "data" / "suppressors.csv"
+    path.write_text(path.read_text(encoding="utf-8").replace(",filed,", f",{status},"), encoding="utf-8")
+    others = [r for r in rows(root) if r["serial_number"] != "T102"]
+    assert call(root, "mark_approved", {"serial": "t102", "date": "10/12/2026"})["ok"]
+    r = row_of(root, "T102")
+    assert (r["status"], r["approved_date"], r["filed_date"]) == ("approved", "10/12/2026", "10/10/2026")
+    assert [r for r in rows(root) if r["serial_number"] != "T102"] == others
+    assert snapshot_of(root, "T102")["manual"] is True
+
+    assert call(root, "set_built", {"serial": "T102", "design": "x"})["ok"]
+    assert "clear that first" in call(root, "unmark_approved", {"serial": "T102"})["error"]
+    assert call(root, "clear_built", {"serial": "T102"})["ok"]
+    assert call(root, "unmark_approved", {"serial": "T102"})["ok"]
+    r = row_of(root, "T102")
+    assert (r["status"], r["approved_date"], r["filed_date"]) == ("filed", "", "10/10/2026")
+
+
+def test_mark_approved_needs_no_date_but_refuses_a_bad_one(root):
+    before = rows(root)
+    for bad, why in (("last week", "MM/DD/YYYY"), ("01/01/2999", "future"), ("10/09/2026", "before it was filed")):
+        assert why in call(root, "mark_approved", {"serial": "T102", "date": bad})["error"]
+    for serial in ("T101", "T103"):  # approved already; never filed
+        assert "only filed or pending" in call(root, "mark_approved", {"serial": serial})["error"]
+    assert rows(root) == before
+    assert call(root, "mark_approved", {"serial": "T102"})["ok"]
+    assert (row_of(root, "T102")["status"], row_of(root, "T102")["approved_date"]) == ("approved", "")
+
+
+def test_an_approval_from_eforms_cannot_be_undone(root):
+    path = root / "data" / "suppressors.csv"
+    saved = rows(root)
+    saved[0]["control_number"] = "2026000001"
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=COLS)
+        w.writeheader()
+        w.writerows(saved)
+    assert "came from eForms" in call(root, "unmark_approved", {"serial": "T101"})["error"]
+    assert snapshot_of(root, "T101")["manual"] is False
+    assert row_of(root, "T101")["status"] == "approved"
+
+
+def test_mark_approved_moves_an_sbr_and_a_later_check_leaves_one_row(root):
+    cols = COLS + ["type", "model", "barrel_length"]
+    with (root / "data" / "suppressors.csv").open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=cols)
+        w.writeheader()
+        w.writerow(dict.fromkeys(cols, "") | {"serial_number": "R1", "caliber": "5.56", "status": "filed", "overall_length": "28",
+                                              "filed_date": "10/10/2026", "type": "SHORT BARRELED RIFLE", "model": "M4",
+                                              "barrel_length": "10.5"})
+    assert call(root, "mark_approved", {"serial": "R1", "date": "10/12/2026"})["ok"]
+    assert rows(root) == []
+    check = """
+import sys
+sys.path[:0] = [sys.argv[1] + "/src", sys.argv[2]]
+import atf, filing
+rec = dict(serial="R1", type="SHORT BARRELED RIFLE", approved=True, approval_date="10/12/2026", eform_id="555", caliber="5.56",
+           model="M4", barrel_length="10.5", overall_length="28")
+atf.record_sbrs([rec])
+filing._drop_by_hand(atf, [rec])
+print([(r["serial_number"], r["eform_id"], r["model"]) for r in atf.load_sbrs()])
+"""
+    proc = subprocess.run([sys.executable, "-c", check, str(root), str(ENGINE.parent)], capture_output=True, text=True,
+                          cwd=root, timeout=60)
+    assert proc.stdout.strip() == "[('R1', '555', 'M4')]", proc.stderr
+
+
 def test_documents_catalog_is_read_only_and_stays_inside_out(tmp_path):
     import importlib.util
     from types import SimpleNamespace

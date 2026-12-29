@@ -58,6 +58,9 @@ def snapshot(root):
                 "application": get("application_number"), "eform": get("eform_id"),
                 "conditions": get("conditions"), "design": get("design"), "model": get("model"),
                 "built": get("built").lower() == "yes", "pdf": pdf,
+                # Marked approved by hand (engine.py mark_approved): nothing from ATF's own form is recorded, so it can be undone
+                "manual": (group == "inventory" and not remote and get("status").lower() == "approved"
+                            and not get("control_number") and not pdf),
             })
     items.sort(key=lambda item: [int(part) if part.isdigit() else part.lower()
                                 for part in re.split(r"(\d+)", item["serial"])])

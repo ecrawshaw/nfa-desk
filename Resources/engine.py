@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 atf = ui = None
@@ -461,6 +462,56 @@ def resolve(p):
         atf.resolve_pending(r["serial_number"])
     atf.run_backups()
     return {"serial": r["serial_number"], "status": "filed" if p.get("filed") else ""}
+
+
+def mark_approved(p):
+    """The person has ATF's approval but Check approvals never matched it: record a filed or pending row as approved,
+    through the same functions Check approvals uses. A later check that does find the form fills in the rest."""
+    r = _find(_rows(), p.get("serial"))
+    serial = r["serial_number"]
+    if r["status"] not in ("filed", "pending"):
+        raise ValueError(f"{serial} is {r['status'] or 'queued'}: only filed or pending items can be marked approved")
+    text = str(p.get("date") or "").strip()
+    if text:
+        approved, filed = atf._date(text), atf._date(r["filed_date"])
+        if approved is None:
+            raise ValueError("Approval date: use MM/DD/YYYY, or leave it empty")
+        if approved > date.today():
+            raise ValueError("Approval date: that's in the future")
+        if filed and approved < filed:
+            raise ValueError(f"Approval date: that's before it was filed ({r['filed_date']})")
+        text = approved.strftime("%m/%d/%Y")
+    nfa = atf.is_nfa_row(r)
+    if nfa and atf.server_settings():
+        raise ValueError(f"{serial}: with an inventory server, only suppressors can be marked approved by hand")
+    record = {"serial": serial, "type": r["type"] if nfa else "SILENCER", "approved": True, "approval_date": text,
+              "caliber": r["caliber"], "model": r["model"], "barrel_length": r["barrel_length"],
+              "overall_length": r["overall_length"], "eform_id": r["eform_id"]}
+    if nfa:
+        atf.record_sbrs([record])  # leaves the queue for data/sbrs.csv, as it does when its approval is found
+    else:
+        atf.apply_approvals([record])
+    atf.run_backups()
+    return {"serial": serial, "status": "approved"}
+
+
+def unmark_approved(p):
+    """Undo mark_approved (wrong item): back to filed. Refused once ATF's own approval is recorded, or it's built."""
+    if atf.server_settings():
+        raise ValueError("An approval recorded on an inventory server can't be undone here")
+    rows = _rows()
+    r = _find(rows, p.get("serial"))
+    serial = r["serial_number"]
+    if r["status"] != "approved":
+        raise ValueError(f"{serial} isn't approved")
+    if r["control_number"] or atf.approved_pdf_for(r):
+        raise ValueError(f"{serial}: its approval came from eForms, so it can't be undone")
+    if atf.is_built(r):
+        raise ValueError(f"{serial} is marked built: clear that first")
+    r.update(status="filed", approved_date="")
+    atf.save_rows(rows)
+    atf.run_backups()
+    return {"serial": serial, "status": "filed"}
 
 
 def file_plan(p):
@@ -984,7 +1035,7 @@ def update_apply(_):
 
 
 METHODS = {f.__name__: f for f in (template_form, template_check, template_build, update_info, update_apply, cleo_copies, cleo_copy_set, cleo_copy_remove, add_defaults, add_preview, add, edit, remove, set_built, clear_built, check_setup,
-                                   overview, documents, packet_mailed, export, presets, preset_save, preset_delete, preset_preview, preset_add, resolve, file_plan,
+                                   overview, documents, packet_mailed, export, presets, preset_save, preset_delete, preset_preview, preset_add, resolve, mark_approved, unmark_approved, file_plan,
                                    settings_get, settings_read_template, settings_validate, settings_save, nfa_preview, nfa_add,
                                    refile_candidates, redate, preview, backup_now)}
 
