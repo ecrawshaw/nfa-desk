@@ -225,7 +225,7 @@ struct ItemActions: View {
                     Button("Clear", role: .destructive) { run { _ = try await model.engine("clear_built", ["serial": item.serial], as: Ignored.self); model.didWrite("Cleared \(item.serial)") } }
                 } message: { Text("For a suppressor marked built by mistake.") }
                 Text("Only approved Form 1s can be built.").font(.caption).foregroundStyle(.secondary)
-                if item.manual == true && !item.built {
+                if item.manual && !item.built {
                     Divider()
                     Text("You marked this approved. eForms hasn't confirmed it.").font(.caption).foregroundStyle(.secondary)
                     Button("Undo Approved…") { confirmUndo = true }.disabled(working)

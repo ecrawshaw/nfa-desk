@@ -18,7 +18,7 @@ struct InventoryItem: Decodable, Identifiable, Hashable {
     let built: Bool
     let pdf: String
     /// Marked approved by hand, with nothing from eForms recorded: can be undone.
-    var manual: Bool?
+    var manual = false
 
     var title: String { status.capitalized }
     var isWaiting: Bool { ["filed", "pending"].contains(status) }
@@ -109,7 +109,7 @@ extension InventoryItem {
 /// Older snapshots do not include the per-item model field. Keep those records readable.
 extension InventoryItem {
     private enum RecordKeys: String, CodingKey {
-        case id, serial, kind, caliber, length, status, filed, approved, application, eform, conditions, design, model, built, pdf
+        case id, serial, kind, caliber, length, status, filed, approved, application, eform, conditions, design, model, built, pdf, manual
     }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: RecordKeys.self)
@@ -128,5 +128,6 @@ extension InventoryItem {
         model = try values.decodeIfPresent(String.self, forKey: .model) ?? ""
         built = try values.decode(Bool.self, forKey: .built)
         pdf = try values.decode(String.self, forKey: .pdf)
+        manual = try values.decodeIfPresent(Bool.self, forKey: .manual) ?? false
     }
 }

@@ -12,5 +12,8 @@ final class ModelTests: XCTestCase {
         XCTAssertFalse(item.matches("nonexistent"))
         XCTAssertEqual(InventoryItem.masked(item.application), "…5678")
         XCTAssertEqual(InventoryItem.masked(""), "")
+        XCTAssertFalse(item.manual)
+        let marked = json.replacingOccurrences(of: #""pdf":"""#, with: #""pdf":"","manual":true"#)
+        XCTAssertEqual(try JSONDecoder().decode(Snapshot.self, from: Data(marked.utf8)).items.first?.manual, true)
     }
 }
